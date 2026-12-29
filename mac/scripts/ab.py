@@ -47,11 +47,16 @@ def run(scene_name, scene, name, env, dylib, extra):
         command += ['--dylib', dylib]
         for e in env:
             command += ['--env', e]
-    done = subprocess.run([str(c) for c in command], capture_output=True, text=True)
-    if done.returncode:
-        sys.exit(done.stdout + done.stderr)
-    folder = Path(re.match(r'(.*) pid=', done.stdout)[1])
-    result = json.loads((folder / 'result.json').read_text())
+    for _ in range(2):
+        done = subprocess.run([str(c) for c in command], capture_output=True, text=True)
+        if done.returncode:
+            sys.exit(done.stdout + done.stderr)
+        folder = Path(re.match(r'(.*) pid=', done.stdout)[1])
+        result = json.loads((folder / 'result.json').read_text())
+        if result['ticks']:
+            break
+        # A loading tip of Victorian Century now and then crashes the game before the save is loaded.
+        print(f'{folder.name} ended before its first tick', file=sys.stderr)
     if 'seconds' not in result:
         sys.exit(f'{folder} did not finish its window')
     save, reference = final_save(folder), LOCAL / f'reference/{scene_name}.v3'

@@ -18,7 +18,7 @@ struct Feature {
     void (*collect)(std::vector<Symbol>&, std::vector<Hook>&);
     void (*report)();
     void (*start)() = nullptr;     // called once the hooks are in place
-    const char* opt_in = nullptr;  // off unless this environment variable is set
+    const char* opt_in = nullptr;  // for tests: on if this variable is set, whatever V3PERF_OFF says
     bool on = false;
 };
 Feature features[] = {
@@ -39,6 +39,7 @@ Feature features[] = {
     {"frame_pace", frame_pace::collect, frame_pace::report},  // these two need pace for its idle()
     {"gui_pace", gui_pace::collect, gui_pace::report},
     {"yield", yield::collect, yield::report, yield::start},
+    {"portrait_test", portrait_test::collect, portrait_test::report, nullptr, "V3PERF_TEST_PORTRAIT"},
     {"diag", diag::collect, diag::report, nullptr, "V3PERF_DIAG"},
 };
 
@@ -62,7 +63,7 @@ __attribute__((constructor)) void start() {
     std::vector<Hook> hooks;
     std::string names;
     for (auto& f : features) {
-        if (!(f.on = enabled(f.name) && (!f.opt_in || std::getenv(f.opt_in)))) continue;
+        if (!(f.on = f.opt_in ? std::getenv(f.opt_in) != nullptr : enabled(f.name))) continue;
         f.collect(symbols, hooks);
         names += names.empty() ? "" : ",";
         names += f.name;

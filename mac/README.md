@@ -47,13 +47,14 @@ python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
 
 | 环境变量 | 含义 |
 |---|---|
-| `V3PERF_OFF=pace,ship_queue` 或 `all` | 关闭指定功能或全部 |
+| `V3PERF_OFF=pace,ship_queue` 或 `all` | 关闭指定功能或全部优化，不影响 `diag` 等测试开关 |
 | `V3PERF_PACE_MS=0..100` | 无操作时的间隔，`0` 关闭，默认 50 |
 | `V3PERF_GUI_MS=0..1000` | 无操作时界面数值的刷新间隔，`0` 关闭，默认 200 |
 | `V3PERF_PACE_ALWAYS=1` | 测速用：忽略键鼠输入 |
 | `V3PERF_SHADOW=N` | 每 N 次调用让原版同时计算并比对，日志中 `mismatched` 必须为 0 |
 | `V3PERF_SPLIT=1` | 同一局里让原版与新代码轮流处理调用，分别计时（支持 `pop_set`、`migration_sort`、`migration_scan`、`movement_predict`、`queue_valid`、`ship_usage`、`yield`）；`db_access` 改为启动后测一次单次调用的耗时 |
 | `V3PERF_DIAG=1` | 启用 `diag` |
+| `V3PERF_TEST_PORTRAIT=10:人物,人物…` | 测试用：从第 10 个 tick 起，每个 tick 替界面发一条肖像命令，人物填存档 `character_manager` 里的编号 |
 
 ## 测试
 
@@ -73,7 +74,8 @@ python3 mac/scripts/ab.py 场景 --rounds 3 native old:V3PERF_OFF=pop_set new:V3
 - **Mod 要与存档一致**。`bench.py` 会核对存档里的 Mod 名单；用 `--content` 指定一份固定的 `content_load.json`，以免启动器里改了 Mod 组合后测到别的东西。
 - 原版与补丁版交替运行，各跑至少两次。编辑器滚动大段输出也会占用一个核，测速时不要操作电脑。
 - `V3PERF_DIAG` 和 `V3PERF_SHADOW` 会启用热路径计数，明显拖慢游戏，不能用于测速。
-- **“仅 N 个肖像不同”不是模拟偏差**。界面第一次显示某个人物的肖像时，游戏会发一条命令把他的外观（`dna`）写进存档。是否显示取决于出帧时机和鼠标位置，未打补丁的游戏也一样。`compare_runs.py` 只在多出的外观数与命令计数的增量完全吻合、其余字节全部相同时才这样报告。`bench.py` 会记录运行期间的键鼠事件数（`input_events`）供参考。
+- **存档不同时，先看是不是肖像命令造成的**。界面第一次显示某个人物的肖像时，游戏会发一条命令把他的外观（`dna`）写进存档。是否显示、在哪个 tick 显示，取决于出帧时机和鼠标位置，未打补丁的游戏也一样。`compare_runs.py` 在差别只有外观和命令计数时报告“仅 N 个肖像不同”。
+- **肖像命令还可能让经济数值跟着变**。游戏执行完任何一条玩家一侧的命令，都会立即重算物价和预算，此后的结果就与没有这条命令的一局略有出入，并随时间扩散。这时要用 `V3PERF_TEST_PORTRAIT` 让两局在相同的 tick 发出相同的命令，再比较存档。`V3PERF_OFF=all` 不影响这个开关，可以直接当对照组。数据见[实测数据](docs/MEASUREMENTS.md#肖像命令与存档差别)。
 - 测速期间有人用键鼠会让 `pace` 退回原版，须加 `V3PERF_PACE_ALWAYS=1`。
 
 ## 开发要点
@@ -91,7 +93,7 @@ python3 mac/scripts/ab.py 场景 --rounds 3 native old:V3PERF_OFF=pop_set new:V3
 - **不要覆盖正在被游戏映射的 dylib**。启动器和 `bench.py` 都先复制一份再注入。
 - **找热点先用 `diag` 看单 tick 最坏值**，再对准那几天用 `bench.py --start … --sample` 采样。平均采样漏掉过占一半时间的投资尖峰。
 - **评分类只读阶段用 `frozen_memo.hpp` 做共享记忆**：每个阶段一个代号，槽位每代只认领一次，阶段重叠时自动停用。
-- **VC 读档时偶尔崩溃，与补丁无关**。载入画面随机显示一条概念说明，Victorian Century 的“印度次大陆”说明引用了州名（`GetStateRegion`），此时还没有游戏状态，于是访问空指针。`error.log` 末尾是 `GameStateAccess._Value != EGameStateAccess::Uninitialized`。约 160 次启动遇到一次，重新读档即可；`ab.py` 会因此中断，要补跑。
+- **VC 读档时偶尔崩溃，与补丁无关**。载入画面随机显示一条概念说明，Victorian Century 的“印度次大陆”说明引用了州名（`GetStateRegion`），此时还没有游戏状态，于是访问空指针。`error.log` 末尾是 `GameStateAccess._Value != EGameStateAccess::Uninitialized`。约 160 次启动遇到一次，重新读档即可；`ab.py` 遇到时会自动重跑一次。
 - **原版退出时会以 -11 结束**（`mutex lock failed`），与补丁无关。判断成败看目标日期和存档。
 - **`-debug_mode` 的自动存档是明文** `SAV0100`，不是 ZIP。
 
