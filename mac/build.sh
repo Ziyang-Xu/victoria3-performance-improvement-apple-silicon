@@ -13,10 +13,10 @@ done
 for test in mac/tests/*_test.cpp; do
   [ -e "$test" ] || continue
   name=$(basename "$test" .cpp)
-  { c++ $flags -UNDEBUG "$test" -o "$tmp/$name" && "$tmp/$name"; } & pids="$pids $!"
+  { c++ $flags -UNDEBUG "$test" -lz -o "$tmp/$name" && "$tmp/$name"; } & pids="$pids $!"
 done
 python3 mac/tests/compare_test.py & pids="$pids $!"
 for pid in $pids; do wait "$pid"; done
-c++ $flags -dynamiclib $objects -framework ApplicationServices -o "$out/libv3perf.dylib"
+c++ $flags -dynamiclib $objects -framework ApplicationServices -lz -o "$out/libv3perf.dylib"
 cp LICENSE "$out/LICENSE"  # the licence requires every distributed copy to carry it
 echo "built $out/libv3perf.dylib"

@@ -35,6 +35,8 @@ python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
 | `db_access` | 读取商品、人口类型、建筑等 16 个数据库时，只查一次当前事务层，不再查四次 | 否，返回同一个地址，与原版逐项比对 |
 | `ship_usage` | 顶栏“造船用量”刷新时，全国舰船只统计一次，不再为队列里的每支运输船队重数一遍 | 否，只影响显示，与原版逐项比对 |
 | `path_reach` | AI 评估登陆和部署要查补给路线，多数目的地根本去不了。先从目的地反向看几步，断定走不通就不再搜遍全图 | 否，只提前得出同样的“走不通”，与原版逐项比对 |
+| `token_write` | 写存档时，每写一个两字节的标记都要取一次全局锁，几个线程在这里互相等。改为不取锁，直接读出那个启动后就不再变的数 | 否，写出的内容相同 |
+| `save_zip` | 存档由所有核心一起压缩，原版实际只有三个线程在压。分块方式和压缩级别不变，文件大小不变 | 否，解压后的内容相同，原版可以直接读取 |
 | `unit_number` | 新部队编号由排序查找改为线性查找 | 否，与原版逐项比对 |
 | `pace` | 1.5 秒无键鼠输入时，把 tick 内让渲染插队的间隔由 1 ms 放宽到 50 ms；有输入立即恢复 | 否，只改变出帧时机 |
 | `frame_pace` | 无操作且以最高速运行时，画面限到约 20 帧/秒；主循环照常运行，上一个 tick 一结束就发出下一个，不再等显示器刷新 | 否，只改变出帧时机 |
@@ -56,6 +58,7 @@ python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
 | `V3PERF_SPLIT=1` | 同一局里让原版与新代码轮流处理调用，分别计时（支持 `pop_set`、`migration_sort`、`migration_scan`、`movement_predict`、`queue_valid`、`ship_usage`、`yield`）；`db_access` 改为启动后测一次单次调用的耗时 |
 | `V3PERF_DIAG=1` | 启用 `diag` |
 | `V3PERF_TEST_PORTRAIT=10:人物,人物…` | 测试用：从第 10 个 tick 起，每个 tick 替界面发一条肖像命令，人物填存档 `character_manager` 里的编号 |
+| `V3PERF_TEST_SAVE=N` | 测试用：每次自动存档前，先写 N 份玩家平时得到的那种二进制压缩存档（`played.v3`），并在日志里记录耗时 |
 
 ## 测试
 
@@ -96,7 +99,7 @@ python3 mac/scripts/ab.py 场景 --rounds 3 native old:V3PERF_OFF=pop_set new:V3
 - **评分类只读阶段用 `frozen_memo.hpp` 做共享记忆**：每个阶段一个代号，槽位每代只认领一次，阶段重叠时自动停用。
 - **VC 读档时偶尔崩溃，与补丁无关**。载入画面随机显示一条概念说明，Victorian Century 的“印度次大陆”说明引用了州名（`GetStateRegion`），此时还没有游戏状态，于是访问空指针。`error.log` 末尾是 `GameStateAccess._Value != EGameStateAccess::Uninitialized`。约 160 次启动遇到一次，重新读档即可；`ab.py` 遇到时会自动重跑一次。
 - **原版退出时会以 -11 结束**（`mutex lock failed`），与补丁无关。判断成败看目标日期和存档。
-- **`-debug_mode` 的自动存档是明文** `SAV0100`，不是 ZIP。
+- **`-debug_mode` 的自动存档是明文** `SAV0100`，不是 ZIP。玩家平时得到的是二进制压缩存档，要测它的耗时和内容，用 `V3PERF_TEST_SAVE`。
 
 ## 许可
 
