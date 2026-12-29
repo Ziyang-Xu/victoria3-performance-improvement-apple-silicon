@@ -3,7 +3,7 @@
 
 Normal saves are a header followed by a ZIP: the uncompressed members are compared, never the raw
 file, because compression metadata may differ. -debug_mode writes plain text: every byte is
-compared except the wall-clock time of the save and the header checksum that covers it.
+compared except the values that change with every run (see without_clock).
 Exit status: 0 identical, 1 different, 2 an autosave is missing or unreadable.
 """
 import argparse
@@ -21,6 +21,7 @@ from benchmark_save import read_date  # noqa: E402
 
 CHUNK = 1 << 20
 SHOWN = 8  # differing offsets listed per member
+TOOLTIP = re.compile(rb'tooltip:dw_\d+,(?:[A-Za-z0-9+/]{11}=,(DATA_GAME_CONCEPT_TYPE_NAME_TOOLTIP))?')
 
 
 def load_result(run):
@@ -115,37 +116,37 @@ class Save:
         self.line, _, self.meta = head.partition(b'\n')
 
 
-def without_clock(path):
-    """Opens a plain-text save with its checksum and real-world timestamps blanked."""
-    f = path.open('rb')
-    head = f.read(CHUNK)
-    blank = lambda m: m[1] + b'0' * len(m[2])
-    head = re.sub(rb'^(SAV\d{4})([0-9a-f]{8})', blank, head)
-    head = re.sub(rb'(\n\s*(?:packed_date_time|real_date)=)([\d.]+)', blank, head)
-    return Chained(head, f)
+class without_clock:
+    """Reads a plain-text save with everything blanked that differs between two runs of the same game:
+    the header checksum, real-world timestamps, and in stored battle reports the serial number of a
+    tooltip and the memory address of the game concept it explains."""
 
-
-class Chained:
-    """The edited first chunk, then the rest of the file, always in CHUNK sized reads."""
-
-    def __init__(self, head, rest):
-        self.head, self.rest = head, rest
+    def __init__(self, path):
+        self.file, self.buffer, self.started = path.open('rb'), b'', False
 
     def read(self, size):
-        head, self.head = self.head, b''
-        return head or self.rest.read(size)
+        while len(self.buffer) < size and (block := self.file.read(CHUNK)):
+            block += self.file.readline()  # never cut a tooltip in two
+            if not self.started:
+                self.started = True
+                blank = lambda m: m[1] + b'0' * len(m[2])
+                block = re.sub(rb'^(SAV\d{4})([0-9a-f]{8})', blank, block)
+                block = re.sub(rb'(\n\s*(?:packed_date_time|real_date)=)([\d.]+)', blank, block)
+            self.buffer += TOOLTIP.sub(lambda m: b'tooltip:dw_0,' + (m[1] or b''), block)
+        result, self.buffer = self.buffer[:size], self.buffer[size:]
+        return result
 
     def __enter__(self):
         return self
 
     def __exit__(self, *_):
-        self.rest.close()
+        self.file.close()
 
 
 def compare_saves(a, b):
     first, second = Save(a), Save(b)
     if not first.zip or not second.zip:
-        print('  plain-text saves; ignoring the wall-clock time and the header checksum')
+        print('  plain-text saves; ignoring the checksum, wall-clock time and tooltip handles')
         with without_clock(a) as x, without_clock(b) as y:
             return report('<file>', x, y, (a.stat().st_size, b.stat().st_size)), True
     print(f'  {"header line":<14}' + ('identical' if first.line == second.line

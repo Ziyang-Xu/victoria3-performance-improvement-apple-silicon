@@ -5,6 +5,7 @@ Never writes to the real user directory: the save, settings and playset are copi
 shader cache is an APFS clone, and mods are only read.
 """
 import argparse
+import ctypes
 import datetime as dt
 import hashlib
 import json
@@ -50,10 +51,13 @@ def read_date(path):
 
 def playset(content, save):
     """Names of the enabled mods. A save replayed with other mods would measure something else."""
-    names, meta = [], metadata(save)[1]
+    names = []
     for mod in content.get('enabledMods', []):
         info = Path(mod['path']) / '.metadata/metadata.json'
         names.append(json.loads(info.read_text('utf-8-sig'))['name'])
+    if not save:
+        return names
+    meta = metadata(save)[1]
     missing = [n for n in names if n.encode() not in meta]
     if missing:
         sys.exit(f'not in the mod list of {save.name}: {", ".join(missing)}')
@@ -65,16 +69,49 @@ def swapins():
     return int(re.search(r'Swapins:\s+(\d+)', text)[1])
 
 
-def prepare(folder, save, user, content, autosave):
+def usage(pid):
+    """CPU seconds, instructions and cycles so far. A MacBook Air has no fan and lowers its clock after
+    a few minutes, which changes seconds by more than most optimisations do; instructions stay the same."""
+    info = (ctypes.c_uint64 * 64)()  # struct rusage_info_v6: a 16-byte UUID, then 64-bit counters
+    if ctypes.CDLL('/usr/lib/libproc.dylib').proc_pid_rusage(pid, 6, ctypes.byref(info)):
+        return None
+    counter = info[2:]
+    return dict(cpu=(counter[0] + counter[1]) * 125 / 3 / 1e9, instructions=counter[29], cycles=counter[30])
+
+
+def memory(pid):
+    """Megabytes by kind. mimalloc tags its regions 100, which macOS prints as IOAccelerator, so
+    that line is the game's heap; only the lines marked (graphics) and IOSurface are the GPU's."""
+    text = subprocess.run(['footprint', '-p', str(pid)], capture_output=True, text=True).stdout
+    unit = {'B': 1e-6, 'KB': 1 / 1024, 'MB': 1, 'GB': 1024}
+    kinds = dict(total=0, heap=0, graphics=0)
+    for size, scale, name in re.findall(r'^ *(\d+) (B|KB|MB|GB) .*?  +([A-Za-z_][^\n]*)$', text, re.M):
+        mb = int(size) * unit[scale]
+        if name == 'TOTAL':
+            continue
+        kinds['total'] += mb
+        if 'graphics' in name or name == 'IOSurface':
+            kinds['graphics'] += mb
+        elif name == 'IOAccelerator' or name.startswith('Malloc'):
+            kinds['heap'] += mb
+    return {k: round(v) for k, v in kinds.items()}
+
+
+def prepare(folder, save, user, content, autosave, changes=()):
     folder.mkdir(parents=True)
     (folder / 'save games').mkdir()
-    shutil.copyfile(save, folder / 'save games/input.v3')
+    if save:
+        shutil.copyfile(save, folder / 'save games/input.v3')
     settings = json.loads((user / 'pdx_settings.json').read_text('utf-8-sig'))
     for data in (settings, content):
         for key in [k for k in data if k.casefold() == 'account']:
             del data[key]
     settings.setdefault('game', {}).update(autosave=autosave, save_on_exit=False)
     settings.setdefault('Audio', {})['volume.bus:/'] = 0
+    for change in changes:
+        path, _, value = change.partition('=')
+        section, _, key = path.partition('/')
+        settings.setdefault(section, {})[key] = json.loads(value)
     (folder / 'pdx_settings.json').write_text(json.dumps(settings))
     (folder / 'content_load.json').write_text(json.dumps(content))
     if (user / 'shadercache').is_dir():
@@ -84,7 +121,7 @@ def prepare(folder, save, user, content, autosave):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('name')
-    p.add_argument('--save', type=Path, required=True)
+    p.add_argument('--save', type=Path, help='omit to start a new 1836 game')
     p.add_argument('--days', type=int, default=120)
     p.add_argument('--game', type=Path, default=GAME)
     p.add_argument('--user', type=Path, default=USER)
@@ -92,6 +129,8 @@ def main():
     p.add_argument('--dylib', type=Path, help='library to insert; omit for the unpatched game')
     p.add_argument('--env', action='append', default=[], metavar='K=V')
     p.add_argument('--arg', action='append', default=[], help='extra game argument')
+    p.add_argument('--set', action='append', default=[], metavar='SECTION/KEY=JSON',
+                   help='change a value of pdx_settings.json for this run, e.g. Graphics/texture_streaming=true')
     p.add_argument('--sample', type=int, default=0, help='profile this many seconds inside the window')
     p.add_argument('--timeout', type=int, default=1500)
     p.add_argument('--autosave', default='halfyear')
@@ -102,18 +141,19 @@ def main():
     # Two instances do not fit in memory and would spoil each other's timing.
     if subprocess.run(['pgrep', '-x', 'victoria3'], capture_output=True).returncode == 0:
         sys.exit('Victoria 3 is already running; wait for it to exit')
-    began_date = read_date(o.save)
+    began_date = read_date(o.save) if o.save else dt.datetime(1836, 1, 1)
     start, end, _ = custom_window(began_date, o.days)
     if o.start:
         start = dt.datetime(*map(int, o.start.split('.')))
-        end = start + dt.timedelta(days=o.days)
+        # The game has no 29 February.
+        end = benchmark_save._from_days(start.year, (start.replace(year=1) - benchmark_save._EPOCH).days + o.days)
     # Run through the first half-yearly autosave after the window so its state can be hashed.
     year, month = (end.year, 7) if end.month < 7 else (end.year + 1, 1)
     until = o.until or f'{year}.{month}.2'
     folder = LOCAL / 'runs' / f'{o.name}_{dt.datetime.now():%m%d_%H%M%S}'
     content = json.loads((o.content or o.user / 'content_load.json').read_text('utf-8-sig'))
     mods = playset(content, o.save)
-    prepare(folder, o.save.resolve(strict=True), o.user, content, o.autosave)
+    prepare(folder, o.save and o.save.resolve(strict=True), o.user, content, o.autosave, o.set)
 
     exe = o.game / 'binaries/victoria3.app/Contents/MacOS/victoria3'
     env = {k: v for k, v in os.environ.items() if not k.startswith(('DYLD_', 'V3PERF_', 'MIMALLOC_'))}
@@ -125,12 +165,12 @@ def main():
         env['DYLD_INSERT_LIBRARIES'] = str(folder / o.dylib.name)
         env['V3PERF_LOG'] = str(folder / 'v3perf.log')
     args = [str(exe), f'-userdir={folder}', '-debug_mode', '-handsoff', f'-run_until={until}',
-            '-loadsave=input', '-no_notifications', '-no_crash_reporter', '-only_log_asserts',
+            *(['-loadsave=input'] if o.save else []), '-no_notifications', '-no_crash_reporter', '-only_log_asserts',
             '-noaudio', '-nofilewatcher', *o.arg]
     out = (folder / 'stdout.txt').open('wb')
     game = subprocess.Popen(args, cwd=o.game / 'binaries', env=env, stdout=out, stderr=out)
     print(f'{folder} pid={game.pid} window {start:%Y-%m-%d}..{end:%Y-%m-%d} until {until}', flush=True)
-    began, offset, ticks, cpu, swap = time.perf_counter(), 0, [], {}, {}
+    began, offset, ticks, used, swap, held = time.perf_counter(), 0, [], {}, {}, {}
     log, sampler, sampled = folder / 'logs/dedicated_server.log', None, False
     try:
         while game.poll() is None:
@@ -151,9 +191,10 @@ def main():
                             date = dt.datetime(y, mo, d, h)
                             ticks.append((date, now))
                             if date in (start, end):
-                                cpu[date] = subprocess.run(['ps', '-o', 'time=', '-p', str(game.pid)],
-                                                           capture_output=True, text=True).stdout.strip()
+                                used[date] = usage(game.pid)
                                 swap[date] = swapins()
+                                if date == end:
+                                    held = memory(game.pid)
                 if o.sample and not sampled and ticks and ticks[-1][0] >= start:
                     sampled = True
                     sampler = subprocess.Popen(['sample', str(game.pid), str(o.sample), '1', '-mayDie',
@@ -179,16 +220,13 @@ def main():
         secs = times[end] - times[start]
         window = [(d, t) for d, t in ticks if start <= d <= end]
         steps = sorted(((b[1] - a[1], f'{a[0]:%Y-%m-%d %H}') for a, b in zip(window, window[1:])), reverse=True)
-
-        def cpu_s(text):
-            total = 0.0
-            for part in text.replace('-', ':').split(':'):
-                total = total * 60 + float(part)
-            return total
+        spent = {k: used[end][k] - used[start][k] for k in used[end]}
         result.update(seconds=round(secs, 2), days_per_s=round(o.days / secs, 3),
-                      cpu_s=round(cpu_s(cpu[end]) - cpu_s(cpu[start]), 1),
+                      cpu_s=round(spent['cpu'], 1), instructions_g=round(spent['instructions'] / 1e9, 1),
+                      ghz=round(spent['cycles'] / spent['cpu'] / 1e9, 2),
                       swapped_in_mb=round((swap[end] - swap[start]) * os.sysconf('SC_PAGE_SIZE') / 1e6),
                       slowest_ticks=[(round(s, 2), d) for s, d in steps[:8]])
+        result['memory_mb'] = held
     saves = sorted((folder / 'save games').glob('autosave*.v3'), key=lambda f: f.stat().st_mtime)
     if saves:
         result.update(save_date=str(read_date(saves[-1])), save_size=saves[-1].stat().st_size,

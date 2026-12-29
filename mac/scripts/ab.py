@@ -7,6 +7,7 @@ A configuration is NAME:ENV[+ENV...]. `native` runs without the library. The ord
 every other round. Scenes live in .local/scenes.json, for example
   {"apr": {"save": ".local/saves/apr1897.v3", "start": "1897.4.3", "days": 26,
            "until": "1897.5.2", "autosave": "monthly"}}
+A scene needs a save: every new game draws its own random seed, so two of them never match.
 The first native save of a scene is kept as its reference; the others are deleted after the check.
 Every run is appended to .local/ab.jsonl.
 """
@@ -90,20 +91,22 @@ def main():
                       for name, _, env in (c.partition(':') for c in o.configurations)]
     results = {name: [] for name, _ in configurations}
     bad = False
-    print(f'{"":<12}{"wall":>8}{"cpu":>8}{"worst":>8}{"swap-in":>9}  save')
+    print(f'{"":<12}{"wall":>8}{"cpu":>8}{"instr/G":>9}{"GHz":>6}{"worst":>8}{"swap-in":>9}  save')
     for i in range(o.rounds):
         for name, env in configurations if i % 2 == 0 else configurations[::-1]:
             r = run(o.scene, scene, name, env, dylib, ['--sample', o.sample] if o.sample else [])
             results[name].append(r)
             bad |= r['save'] in ('DIFFERENT', 'missing') or r['mismatched'] > 0
-            print(f'{name:<12}{r["seconds"]:>8.2f}{r["cpu_s"]:>8.1f}{r["slowest_ticks"][0][0]:>8.2f}'
+            print(f'{name:<12}{r["seconds"]:>8.2f}{r["cpu_s"]:>8.1f}{r["instructions_g"]:>9.1f}{r["ghz"]:>6.2f}'
+                  f'{r["slowest_ticks"][0][0]:>8.2f}'
                   f'{r["swapped_in_mb"]:>7}MB  {r["save"]}'
                   + (f'  MISMATCHED {r["mismatched"]}' if r['mismatched'] else ''), flush=True)
     if o.rounds > 1:
         print('\nmedian')
         for name, rows in results.items():
             print(f'{name:<12}{statistics.median(r["seconds"] for r in rows):>8.2f}'
-                  f'{statistics.median(r["cpu_s"] for r in rows):>8.1f}')
+                  f'{statistics.median(r["cpu_s"] for r in rows):>8.1f}'
+                  f'{statistics.median(r["instructions_g"] for r in rows):>9.1f}')
     return bad
 
 
