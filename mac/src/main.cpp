@@ -35,6 +35,7 @@ Feature features[] = {
     {"queue_valid", queue_valid::collect, queue_valid::report},
     {"db_access", db_access::collect, db_access::report},
     {"ship_usage", ship_usage::collect, ship_usage::report},
+    {"path_reach", path_reach::collect, path_reach::report},
     {"pace", pace::collect, pace::report, pace::start},
     {"frame_pace", frame_pace::collect, frame_pace::report},  // these two need pace for its idle()
     {"gui_pace", gui_pace::collect, gui_pace::report},

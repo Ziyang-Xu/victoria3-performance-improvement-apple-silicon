@@ -102,6 +102,11 @@ void start();
 void report();
 }
 
+namespace v3mac::path_reach {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
 namespace v3mac::portrait_test {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
