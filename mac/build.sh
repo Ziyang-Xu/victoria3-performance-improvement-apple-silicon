@@ -15,6 +15,7 @@ for test in mac/tests/*_test.cpp; do
   name=$(basename "$test" .cpp)
   { c++ $flags -UNDEBUG "$test" -o "$tmp/$name" && "$tmp/$name"; } & pids="$pids $!"
 done
+python3 mac/tests/compare_test.py & pids="$pids $!"
 for pid in $pids; do wait "$pid"; done
 c++ $flags -dynamiclib $objects -framework ApplicationServices -o "$out/libv3perf.dylib"
 echo "built $out/libv3perf.dylib"

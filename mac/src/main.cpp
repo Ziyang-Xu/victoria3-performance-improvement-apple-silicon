@@ -30,6 +30,8 @@ Feature features[] = {
     {"unit_number", unit_number::collect, unit_number::report},
     {"pop_set", pop_set::collect, pop_set::report},
     {"migration_sort", migration_sort::collect, migration_sort::report},
+    {"migration_scan", migration_scan::collect, migration_scan::report},
+    {"movement_predict", movement_predict::collect, movement_predict::report},
     {"pace", pace::collect, pace::report, pace::start},
     {"diag", diag::collect, diag::report, nullptr, "V3PERF_DIAG"},
 };
