@@ -8,6 +8,7 @@
 #include <pthread.h>
 #include <time.h>
 #include <unistd.h>
+#include <utility>
 
 // While nobody touches the keyboard or mouse, frames only have to show that the game goes on.
 // During a tick the simulation thread offers the world lock to the renderer whenever this many
@@ -27,6 +28,7 @@ Tick tick_target, tick;
 constexpr std::int32_t kFastest = 4;                // index of the speed without a pause between ticks
 pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;  // ticks: written by the simulation, read by the main thread
 pthread_cond_t tick_ended = PTHREAD_COND_INITIALIZER;
+std::uint64_t rests = 0, seen = 0;  // how often the simulation ran out of work; the last one the main thread knows of
 Ticks ticks;
 
 template<class Action>
@@ -83,10 +85,14 @@ std::int64_t now() { return static_cast<std::int64_t>(clock_gettime_nsec_np(CLOC
 bool racing() { return locked([] { return ticks.racing(now()); }); }
 void sleep_until_tick_ends(std::int64_t rest) {
     locked([&] {
+        if (!ticks.inside() && rests != std::exchange(seen, rests)) return 0;  // the game can go on right now
         const timespec time{0, static_cast<long>(nap(rest, ticks.inside()) * 1'000'000)};
-        return pthread_cond_timedwait_relative_np(&tick_ended, &mutex, &time);
+        const int result = pthread_cond_timedwait_relative_np(&tick_ended, &mutex, &time);
+        seen = rests;
+        return result;
     });
 }
+void simulation_idle() { locked([] { ++rests; return pthread_cond_signal(&tick_ended); }); }
 int frame_interval() { return idle_ms; }
 bool idle() { return idle_now.load(std::memory_order_relaxed); }
 

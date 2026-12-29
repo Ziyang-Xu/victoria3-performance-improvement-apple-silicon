@@ -23,6 +23,7 @@ std::int64_t now();  // milliseconds
 bool idle();         // nobody has touched the keyboard or mouse for a while
 bool racing();       // the game runs at the highest speed, not paused and not just loaded
 void sleep_until_tick_ends(std::int64_t rest);  // or for a short while, at most `rest` milliseconds
+void simulation_idle();  // called by the simulation when it has nothing left to do; wakes the main thread
 int frame_interval();  // milliseconds between two frames while idle
 }
 
@@ -107,6 +108,11 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
 }
 
+namespace v3mac::state_trades {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
 namespace v3mac::token_write {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
@@ -115,6 +121,12 @@ void report();
 namespace v3mac::save_zip {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
+}
+
+namespace v3mac::wake {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+void start();
 }
 
 namespace v3mac::portrait_test {

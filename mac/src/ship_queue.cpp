@@ -34,7 +34,8 @@ using Refresh = void (*)(void* buildings, const void* country);
 const void* (*lookup_country)(const std::uint32_t* ref);
 bool (*cheat_enabled)(int type);
 std::int64_t (*military_construction)(const void* country, void* text);
-std::int64_t (*maintenance_demand)(const void* country, void* text);
+std::int64_t (*maintenance_demand)(const void* country, void* text);  // the hooked entry
+std::int64_t (*native_maintenance)(const void* country, void* text);
 std::int64_t (*efficiency)(const void* item);
 std::int64_t (*progress_cap)(const SpeedCalculator* self, const void* item);
 Pair (*predict)(std::int64_t cap, std::int64_t remaining, std::int64_t budget, std::int64_t efficiency);
@@ -50,8 +51,10 @@ thread_local Memo memo;
 thread_local bool busy = false;
 thread_local bool collecting = false, reached = false;  // on_consume wants the plan, not the output
 thread_local bool checking = false;
+thread_local const void* upkeep_country = nullptr;  // whose ships were last added up in this refresh
+thread_local std::int64_t upkeep = 0;
 thread_local std::uint64_t turn = 0;
-std::atomic<std::uint64_t> calls, reused, fallback, checked, mismatched, refreshes, grouped, in_order, group_checked, group_mismatched;
+std::atomic<std::uint64_t> calls, reused, fallback, checked, mismatched, refreshes, grouped, in_order, group_checked, group_mismatched, upkeep_reused, upkeep_checked, upkeep_mismatched;
 std::atomic<std::int32_t> longest;
 
 // Modifier storage: 0x18-byte robin-hood entries, 16-bit FNV-1a keys, value at +0x10.
@@ -209,11 +212,36 @@ void on_consume(const void* queue, const void* building, void* pool, void* suppl
         }
 }
 
+// Adds up what every warship of a country costs. A refresh asks three times for each shipyard and
+// changes neither the ships nor their templates.
+std::int64_t on_maintenance(const void* country, void* text) {
+    if (!depth || text) return native_maintenance(country, text);
+    if (upkeep_country != country) {
+        upkeep = native_maintenance(country, nullptr);
+        upkeep_country = country;
+        return upkeep;
+    }
+    upkeep_reused.fetch_add(1, std::memory_order_relaxed);
+    if (shadow && !(++turn % shadow)) {
+        upkeep_checked.fetch_add(1, std::memory_order_relaxed);
+        const auto fresh = native_maintenance(country, nullptr);
+        if (fresh != upkeep && upkeep_mismatched.fetch_add(1, std::memory_order_relaxed) < 20)
+            log("ship_upkeep MISMATCH native=%lld ours=%lld", fresh, upkeep);
+        return fresh;
+    }
+    return upkeep;
+}
+
 void on_refresh(void* buildings, const void* country) {
     if (multiplayer()) return native_refresh(buildings, country);  // depth stays 0: on_consume is native too
     refreshes.fetch_add(1, std::memory_order_relaxed);
     struct Scope {
-        Scope() { if (!depth++) memo.valid = false; }
+        Scope() {
+            if (!depth++) {
+                memo.valid = false;
+                upkeep_country = nullptr;
+            }
+        }
         ~Scope() { if (!--depth) memo.valid = false; }
     } scope;
     native_refresh(buildings, country);
@@ -238,11 +266,13 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
     hooks.push_back({&consume_target, reinterpret_cast<void*>(on_consume), reinterpret_cast<void**>(&native_consume)});
     want("__ZN6NShips32CalcMilitaryConstructionProgressERK22CShipConstructionQueueR9CPdxArrayI31SPredictedConstructionSpeedDataiE", progress_target);
     want("__ZN12_GLOBAL__N_137UpdateShipConstructionBuildingsBudgetER16CBuildingManagerRK8CCountry", refresh_target);
+    hooks.push_back({&maintenance_demand, reinterpret_cast<void*>(on_maintenance), reinterpret_cast<void**>(&native_maintenance)});
     hooks.push_back({&progress_target, reinterpret_cast<void*>(on_progress), reinterpret_cast<void**>(&native_progress)});
     hooks.push_back({&refresh_target, reinterpret_cast<void*>(on_refresh), reinterpret_cast<void**>(&native_refresh)});
 }
 
 void report() {
+    log("ship_upkeep reused=%llu checked=%llu mismatched=%llu", upkeep_reused.load(), upkeep_checked.load(), upkeep_mismatched.load());
     log("ship_goods grouped=%llu in_order=%llu checked=%llu mismatched=%llu", grouped.load(), in_order.load(), group_checked.load(), group_mismatched.load());
     log("ship_queue calls=%llu reused=%llu refreshes=%llu fallback=%llu longest=%d checked=%llu mismatched=%llu multiplayer=%d",
         calls.load(), reused.load(), refreshes.load(), fallback.load(), longest.load(), checked.load(), mismatched.load(), multiplayer());
