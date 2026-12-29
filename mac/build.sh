@@ -18,4 +18,5 @@ done
 python3 mac/tests/compare_test.py & pids="$pids $!"
 for pid in $pids; do wait "$pid"; done
 c++ $flags -dynamiclib $objects -framework ApplicationServices -o "$out/libv3perf.dylib"
+cp LICENSE "$out/LICENSE"  # the licence requires every distributed copy to carry it
 echo "built $out/libv3perf.dylib"

@@ -1,11 +1,14 @@
 #pragma once
 #include <algorithm>
+#include <cstdint>
 #include <cstdlib>
 
 namespace v3mac::pace {
 
 inline constexpr int kDefault = 50, kMaximum = 100;
 inline constexpr double kActiveSeconds = 1.5;
+inline constexpr int kSettledTicks = 16;            // four game days
+inline constexpr std::int64_t kBetweenTicks = 300;  // longer without a tick: paused, or a slow speed
 
 inline int idle_interval(const char* text) {
     if (!text || !*text) return kDefault;
@@ -19,5 +22,49 @@ inline int idle_interval(const char* text) {
 inline int choose(double seconds_since_input, int native, int idle) {
     return seconds_since_input >= kActiveSeconds ? idle : native;
 }
+
+// Whether the game is running at full speed, and for how long. Commands that the interface sends right after a
+// save has been loaded must not move to another tick, so the first days are left alone.
+class Ticks {
+public:
+    void begin(const void* state, std::int32_t hours, bool fastest) {
+        const auto step = static_cast<std::int64_t>(hours) - hours_;
+        if (state != state_ || step < 0 || step > 24) count_ = 0;
+        state_ = state;
+        hours_ = hours;
+        fastest_ = fastest;
+        inside_ = true;
+    }
+    void end(std::int64_t now) {
+        inside_ = false;
+        ended_ = now;
+        if (count_ < kSettledTicks) ++count_;
+    }
+    // At the slower speeds the simulation has time to spare, and frames cost it nothing.
+    bool racing(std::int64_t now) const {
+        return fastest_ && count_ >= kSettledTicks && (inside_ || now - ended_ < kBetweenTicks);
+    }
+    bool inside() const { return inside_; }
+
+private:
+    const void* state_ = nullptr;
+    std::int32_t hours_ = 0;
+    int count_ = 0;
+    bool fastest_ = false, inside_ = false;
+    std::int64_t ended_ = 0;
+};
+
+// Milliseconds until the next picture is due.
+inline std::int64_t rest(std::int64_t now, std::int64_t last, int interval) {
+    return now >= last && now - last < interval ? interval - (now - last) : 0;
+}
+
+// The time from which the next interval counts: the start of the picture, unless drawing took more
+// than half of the interval. The simulation always gets the other half.
+inline std::int64_t drawn_at(std::int64_t start, std::int64_t end, int interval) { return std::max(start, end - interval / 2); }
+
+// How long the main thread sleeps instead of drawing. The end of a tick wakes it; between ticks it
+// looks again at once, because the game needs a moment to finish the tick's follow-up commands.
+inline std::int64_t nap(std::int64_t rest, bool inside_tick) { return std::min<std::int64_t>(rest, inside_tick ? 8 : 1); }
 
 } // namespace v3mac::pace

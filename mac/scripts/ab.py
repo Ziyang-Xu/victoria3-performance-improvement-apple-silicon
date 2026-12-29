@@ -4,7 +4,9 @@
   ab.py SCENE --rounds 3 native old:V3PERF_OFF=pop_set new:
 
 A configuration is NAME:ENV[+ENV...]. `native` runs without the library. The order is reversed in
-every other round. Scenes live in .local/scenes.json, for example
+every other round. Compare wall times only between runs with a similar GHz. The clock is an average over
+all threads, so it also moves when a configuration changes how many threads spin: never scale by it.
+Scenes live in .local/scenes.json, for example
   {"apr": {"save": ".local/saves/apr1897.v3", "start": "1897.4.3", "days": 26,
            "until": "1897.5.2", "autosave": "monthly"}}
 A scene needs a save: every new game draws its own random seed, so two of them never match.
@@ -24,7 +26,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).parent))
 from bench import LOCAL, ROOT  # noqa: E402
-from compare_runs import CHUNK, final_save, without_clock  # noqa: E402
+from compare_runs import CHUNK, final_save, only_portraits, without_clock  # noqa: E402
 
 
 def digest(save):
@@ -63,6 +65,9 @@ def run(scene_name, scene, name, env, dylib, extra):
     elif digest(save) == digest(reference):
         result['save'] = 'identical'
         save.unlink()
+    elif count := only_portraits(reference, save):
+        result['save'] = f'identical but for {count} portraits'
+        save.unlink()
     else:
         result['save'] = 'DIFFERENT'  # kept for inspection
     (folder / 'save games/input.v3').unlink()
@@ -100,6 +105,7 @@ def main():
             print(f'{name:<12}{r["seconds"]:>8.2f}{r["cpu_s"]:>8.1f}{r["instructions_g"]:>9.1f}{r["ghz"]:>6.2f}'
                   f'{r["slowest_ticks"][0][0]:>8.2f}'
                   f'{r["swapped_in_mb"]:>7}MB  {r["save"]}'
+                  + (f'  {r["input_events"]} input events' if r['input_events'] else '')
                   + (f'  MISMATCHED {r["mismatched"]}' if r['mismatched'] else ''), flush=True)
     if o.rounds > 1:
         print('\nmedian')

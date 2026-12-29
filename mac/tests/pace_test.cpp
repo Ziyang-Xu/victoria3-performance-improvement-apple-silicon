@@ -9,5 +9,44 @@ int main() {
     assert(idle_interval("0") == 0 && idle_interval("80") == 80 && idle_interval("-3") == 0 && idle_interval("5000") == 100);
     assert(choose(0, 1, 50) == 1 && choose(1.49, 1, 50) == 1 && choose(1.5, 1, 50) == 50 && choose(3600, 1, 50) == 50);
     assert(choose(-1, 1, 50) == 1 && choose(std::nan(""), 1, 50) == 1);
+    assert(rest(100, 60, 50) == 10 && rest(110, 60, 50) == 0 && rest(500, 60, 50) == 0 && rest(60, 60, 50) == 50);
+    assert(rest(59, 60, 50) == 0 && rest(100, 60, 0) == 0);  // the clock went back; switched off
+
+    int a, b;
+    Ticks t;
+    assert(!t.racing(0));
+    std::int32_t hours = 1000;
+    std::int64_t now = 0;
+    const auto run = [&](const void* state, int n) { for (; n > 0; --n) t.begin(state, hours += 6, true), t.end(now += 40); };
+    run(&a, 15);
+    assert(!t.racing(now));
+    run(&a, 1);
+    assert(t.racing(now) && t.racing(now + 299) && !t.racing(now + 300));  // paused
+    t.begin(&a, hours += 6, true);
+    assert(t.racing(now + 5000));  // one very long tick
+    t.end(now += 5000);
+    assert(t.racing(now));
+    run(&a, 40);
+    hours -= 600;  // an older save of the same session
+    run(&a, 1);
+    assert(!t.racing(now));
+    run(&a, 15);
+    assert(t.racing(now));
+    hours += 6000;  // a later one
+    run(&a, 1);
+    assert(!t.racing(now));
+    run(&a, 20);
+    run(&b, 1);  // another game state
+    assert(!t.racing(now));
+    run(&b, 20);
+    assert(t.racing(now) && !t.inside());
+    t.begin(&b, hours += 6, false);  // a slower speed
+    assert(!t.racing(now) && t.inside());
+    t.end(now);
+    run(&b, 1);
+    assert(t.racing(now));
+
+    assert(drawn_at(100, 120, 50) == 100 && drawn_at(100, 125, 50) == 100 && drawn_at(100, 180, 50) == 155);
+    assert(nap(50, true) == 8 && nap(3, true) == 3 && nap(50, false) == 1);
     std::puts("pace_test: ok");
 }

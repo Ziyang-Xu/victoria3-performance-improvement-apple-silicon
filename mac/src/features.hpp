@@ -19,6 +19,21 @@ namespace v3mac::pace {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
 void start();
+std::int64_t now();  // milliseconds
+bool idle();         // nobody has touched the keyboard or mouse for a while
+bool racing();       // the game runs at the highest speed, not paused and not just loaded
+void sleep_until_tick_ends(std::int64_t rest);  // or for a short while, at most `rest` milliseconds
+int frame_interval();  // milliseconds between two frames while idle
+}
+
+namespace v3mac::frame_pace {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
+namespace v3mac::gui_pace {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
 }
 
 namespace v3mac::goods {
@@ -62,6 +77,16 @@ void report();
 }
 
 namespace v3mac::movement_predict {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
+namespace v3mac::queue_valid {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
+namespace v3mac::db_access {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
 }

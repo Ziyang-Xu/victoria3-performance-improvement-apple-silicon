@@ -34,4 +34,31 @@ for chunk in (24, 80, 1 << 20):  # tooltips on both sides of a block boundary
     for old, new in ((b'treasury=1', b'treasury=2'), (b'lQAAAA', b'lgAAAA'), (b'Ship', b'Army'),
                      (b'MILITARY_FORMATION', b'MILITARY_UNIT')):
         assert not same(old, new, chunk), old
+
+def world(portraits, command=10, modifiers=5, name=b'Ann'):
+    text = b'SAV01001b280fd300000d5d\ncounters={\ncommand=%d\nfully_executed_commands=%d\n' % (command, command)
+    text += b'fully_executed_non_ai_commands=%d\nmodifiers=%d\nnum=3\n}\nx={\n' % (command - 6, modifiers)
+    for i in range(4):
+        text += b'%d={\n\tloyalty=1\n' % i
+        text += b'\tdna="%s"\n\n' % portraits[i] if i in portraits else b''
+        text += b'\tname="%s"\n}\n' % name
+    return text + b'}\n'
+
+
+def portraits(a, b):
+    with tempfile.TemporaryDirectory() as d:
+        files = [Path(d) / 'a', Path(d) / 'b']
+        for f, data in zip(files, (a, b)):
+            f.write_bytes(data)
+        return compare_runs.only_portraits(*files)
+
+
+compare_runs.CHUNK = 1 << 20
+plain = world({0: b'QQ=='})
+assert portraits(plain, world({0: b'QQ==', 2: b'Qg==', 3: b'Qw=='}, 12, 7)) == 2
+assert portraits(world({0: b'QQ==', 2: b'Qg=='}, 11, 6), plain) == 1
+assert portraits(world({0: b'QQ==', 1: b'Rg=='}, 11, 6), world({0: b'QQ==', 2: b'Qg=='}, 11, 6)) == 2
+for other in (world({0: b'QQ==', 2: b'Qg=='}, 12, 6), world({0: b'QQ==', 2: b'Qg=='}, 11, 5), world({0: b'QQ=='}, 11, 6),
+              world({0: b'QQ==', 2: b'Qg=='}, 11, 6, b'Bob')):
+    assert portraits(plain, other) == 0
 print('compare_test: ok')

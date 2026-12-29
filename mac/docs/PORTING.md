@@ -13,8 +13,8 @@
 | 造船队列 | 已覆盖 | `ship_queue`，另外按商品合并累加 |
 | `migration_direct_lookup` | 已覆盖 | `migration_lookup` |
 | `copy_slots` | 已覆盖 | `migration_lookup` 不再复制整表，无需复用复制缓冲 |
-| `smart_pace` | 部分 | `pace`：无键鼠输入 1.5 秒后把插队渲染的间隔放宽到 50 ms。缺游戏速度与暂停判断、开局宽限期、事件唤醒 |
-| `queue_eval_fast`、`invest_priority_fast` | 部分 | `invest`：缓存评分期间 4 个与候选建筑无关的查询。没有队列索引，也没有并行预计算 |
+| `smart_pace` | 已覆盖 | `pace` 管 tick 之内，`frame_pace` 管整个主循环：最高速、未暂停、无键鼠输入时约 20 帧/秒，tick 结束即唤醒主循环，读档后 4 天内不启用。上游跳过画面时没有补动画时间，这里补了。模拟线程的 1 ms 轮询睡眠尚未改成事件唤醒 |
+| `queue_eval_fast`、`invest_priority_fast` | 部分 | `queue_valid`：入队后校验队列时维护有效订单数。`invest`：缓存评分期间 4 个与候选建筑无关的查询。没有并行预计算 |
 | `pop_set_fast` | 已覆盖 | `pop_set`：用 NEON 一次比较 16 个元素。上游维护影子索引，要加锁并处理读档失效；这里没有额外状态 |
 | `migration_commit_fast` | 部分 | 计算阶段：`migration_sort` 每州只评分一次，`migration_scan` 每个文化只筛选一次人口。提交阶段（`DoMigration`）约 1.6%，尚未处理 |
 | `cnpm_fast` | 已覆盖 | `movement_predict`。上游用多线程算出精确支持率；调用处只拿它和门槛比较，所以这里按影响从大到小计算，上下界能定结论就停，单线程即可 |
@@ -22,10 +22,12 @@
 | `multicore_boost` | 待测 | 可借鉴的是细分 `UpdateStateTrades` 三批任务，以及 `UpdateAI` 从长到短派发。线程池配额部分依赖 Windows 优先级 |
 | `stream_save` | 待测 | 边压缩边释放存档分段，降低存档时的内存峰值 |
 | `low_mem_gfx` | 不做 | Mac 版默认就开着纹理流式加载，见下文“内存” |
-| `gui_update_skip`、`military_gui_cache` | 待测 | 界面类，需要看主线程 |
+| `gui_update_skip` | 已覆盖 | `gui_pace`：无操作时控件数值每 200 ms 刷新一次。上游按 4 个 tick 计，这里按时间计，与游戏快慢无关 |
+| `military_gui_cache` | 暂缓 | `frame_pace` 之后界面更新只占很小一部分 |
 | `map_diorama_opt`、`marker_diff_fast` | 待测 | 地图类，需要看主线程 |
 | `compact_save` | 待测 | 需要单独测自动存档耗时 |
-| `adaptive_pace`、`wait`、`yield_fast_skip` | 待测 | 调度类 |
+| `adaptive_pace` | 暂缓 | 在重 tick 里把画面间隔拉到 150 ms。限帧后 tick 内等锁只剩约 6%，再拉长会明显卡顿 |
+| `wait`、`yield_fast_skip` | 待测 | 调度类 |
 | `state_trades_fast`、`market_delta_fast`、`goods_price_fast` | 待测 | 经济类 |
 | `fast_isqrt` | 待测 | 定点数开方 |
 | `astar_fast`、`supply_astar_fast` | 暂缓 | 1897 年 2 月窗口约占 1%。战争期可能更高，测过战争存档再定 |
@@ -39,28 +41,41 @@
 | `V3Memory.dll` | 不做 | 同样的 mimalloc 选项在 Mac 上不省内存，见下文“内存” |
 | 投资计时诊断（PR #16） | 不做 | Windows 诊断工具，Mac 用 `sample` 和 `V3PERF_SPLIT` |
 
-表中占比来自一份 1897 年的 8 Mod 存档。当前两个场景的分布不同（`pace` 开启，占模拟线程的墙钟时间）：
+表中占比来自一份 1897 年的 8 Mod 存档。当前两个场景的分布不同（只有 `pace` 节流、尚无 `frame_pace` 时采样，占模拟线程的墙钟时间）：
 
 | 项目 | 原版 1841 | VC 1878 |
 |---|---:|---:|
-| 等渲染线程归还世界锁（tick 内 + tick 之间） | 9.9% + 6.5% | 约 11% + 1.2% |
-| 自治投资 | 1.2% | 8.4%（其中排队后重新校验队列 2.2%） |
+| 等渲染线程归还世界锁 | 9.9% | 约 11% |
+| tick 之间睡眠，等主循环发出下一个 tick | 6.5% | 1.2% |
+| 进入各数据库（`db_access` 之前） | 3.3% | 5.8% |
+| 自治投资 | 1.2% | 8.4%（其中排队后重新校验队列 2.2%，`queue_valid` 之前） |
 | 创建新政治运动 | 低于 0.6% | 8.3%（`movement_predict` 之前） |
 | 移民计算与提交 | 0.6% | 8.2%（`migration_scan` 之前） |
 | `UpdateAI` | 4.9% | 8.2% |
 | 修正器 | 4.9% | 1.4% |
 | 人口增长 | 3.0% | 2.5% |
 
-**Mac 版独有**：`goods`（商品读取）、`profession_cap`（职业人数上限）、`unit_number`（部队编号）。它们是在 Mac 上采样发现的热点。
+**Mac 版独有**：`goods`（商品读取）、`db_access`（数据库读取）、`profession_cap`（职业人数上限）、`unit_number`（部队编号）。它们是在 Mac 上采样发现的热点。
 
-## 等渲染锁的机制
+## 画面与模拟的相互等待
 
-`pace` 开启后，模拟线程仍要等渲染线程归还世界锁：原版 1841 约 16%，VC 1878 约 12%。
+原版的画面和模拟在两处互相拖累，两处都与存档大小无关，所以早期存档受影响最大。
 
-- 渲染线程每帧只在 `CIngameInterfaceIdlerGfx::UpdateOneFrame` 开头的一次虚调用（`0x102540cfc`）期间持锁，也就是界面逻辑更新。提交绘制和等待显示都在放锁之后。
-- 模拟线程在 `CRenderFrameIfNeeded` 的构造里放锁，在析构里重新取锁（`CScopedGameStateRelease`），等的就是这段界面更新。
-- 所以有两种减法：拉长间隔（`adaptive_pace`，只影响 tick 内的部分，会降低无操作时的帧率），或缩短每帧持锁时间（`gui_update_skip`，两部分都受益，帧率不变）。先做后者。它只针对界面控件遍历，约占持锁时间的三分之一，预计省下的不会超过等待时间的三分之一。
-- 上游发现开局第 1 天就降帧会让异步界面命令落到不同的 tick，因此加了 4 天宽限期。Mac 版的 `pace` 没有宽限期，三个测试窗口都从读档第 1 天开启，最终存档仍与原版一致。做 `gui_update_skip` 时要重新验证这一点。
+**tick 要等画面。** 下一个 tick 的命令由主循环发出（`CIngameIdlerLogic::PostPartialDailyTickCommand`），主循环每圈先走逻辑、再画一帧。画一帧要 12 ms 以上，主要在等显示器刷新和上一帧的渲染任务。因此 10 ms 就能算完的 tick 也要排到下一帧，相邻 tick 的间隔集中在帧周期的 1 倍和 2 倍（约 12 ms 和 25 ms）。
+
+**模拟要等界面。** 画面开头的界面更新（`0x102540cfc` 处的虚调用）全程持有世界锁。模拟线程在 `CRenderFrameIfNeeded` 里定期让出这把锁，再等它还回来。`pace` 开启时，这段等待仍占原版 1841 约 10%。
+
+对应的做法：
+
+- `frame_pace`：无操作且以最高速运行时，画面限到约 20 帧/秒，中间各圈只走逻辑。主循环在 tick 结束时被唤醒，立即发出下一个。
+- `gui_pace`：缩短每帧持锁的时间。`frame_pace` 之后帧数已经很少，它单独的收益变小。
+
+验证要点：
+
+- **必须只跳过画面，不能让主循环整体等待。** 第一版在画面函数开头睡满 50 ms，结果每个 tick 都变成 50 ms，等锁时间虽然下降，模拟反而变慢。只看等锁时间会误判，要看相邻 tick 的间隔。
+- 自动存档由 tick 命令自己发出（`InternalExecute` 末尾），不依赖画面。
+- 界面数据包装对象的清理（`PurgeWrappers`）由游戏状态计数器触发，不按帧数计，少画几帧不会误删。
+- 上游发现开局第 1 天就降帧会让异步界面命令落到不同的 tick，因此保留读档后 4 天的宽限期。
 
 ## 内存
 
@@ -76,13 +91,14 @@
 
 先测再做。每一步都要有前后数据，没有收益就不进默认配置，并把结论写回上表。
 
-1. **`gui_update_skip`**：缩短每帧持锁时间，见上文。原版早期最大的一块就是等锁，两个场景都受益。做完再看 `adaptive_pace` 是否还有必要。
-2. **自治投资**：`invest_eval_fast` 的商品循环，以及每次排队后重新校验整个队列（`FirstQueueValidationPass`）。
-3. **后期原版**：继续推进无 Mod 存档到 1880 年前后，补一个后期场景再采样。
+1. **后期原版**：继续推进无 Mod 存档到 1880 年前后，补一个后期场景再采样。
+2. **模拟线程的轮询睡眠**：处理完命令后固定睡 1 ms 再看有没有新命令，改成事件唤醒。
+3. **有操作时的节拍**：移动地图时画面仍是满帧，tick 照旧要等画面。不能在画面中途直接补发 tick：发送条件里的标志位（`CIngameIdlerLogic+0x102`）在发出时置位，要等主线程的逻辑步处理完上一个 tick 的收尾命令才清除，而逻辑步会改动界面对象。只能在两帧之间多走逻辑步，代价是操作时帧率下降，优先级低。
 4. **`UpdateAI`**：VC 1878 里集中在部署军队的补给预测与寻路，对应 `supply_astar_fast`。
 5. **移民提交**（`DoMigration`）、**人口增长与合并**。
 6. **自动存档**：测 `compact_save`、`stream_save` 对应的耗时和内存峰值。
-7. **节流补全**：游戏速度与暂停判断、`wait`。经济类和地图类随采样结果决定。
+7. **自治投资的商品循环**（`invest_eval_fast`）。`db_access` 之后先重新采样，再决定是否还值得做。
+8. 经济类和地图类随采样结果决定。
 
 ## 每项的完成标准
 

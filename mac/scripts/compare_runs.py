@@ -7,6 +7,7 @@ compared except the values that change with every run (see without_clock).
 Exit status: 0 identical, 1 different, 2 an autosave is missing or unreadable.
 """
 import argparse
+from collections import Counter
 import hashlib
 import io
 from itertools import zip_longest
@@ -21,6 +22,8 @@ from benchmark_save import read_date  # noqa: E402
 
 CHUNK = 1 << 20
 SHOWN = 8  # differing offsets listed per member
+PORTRAIT = re.compile(rb'\tdna="[^"\n]*"\n\n')
+PORTRAIT_COUNTERS = b'command', b'fully_executed_commands', b'fully_executed_non_ai_commands', b'modifiers'
 TOOLTIP = re.compile(rb'tooltip:dw_\d+,(?:[A-Za-z0-9+/]{11}=,(DATA_GAME_CONCEPT_TYPE_NAME_TOOLTIP))?')
 
 
@@ -143,12 +146,41 @@ class without_clock:
         self.file.close()
 
 
+def split_portraits(path):
+    """The appearances stored in a plain-text save, the counters that grow with them, and the hash of
+    everything else."""
+    with without_clock(path) as f:
+        text = f.read(path.stat().st_size + CHUNK)
+    appearances = Counter(PORTRAIT.findall(text))
+    counters = [int(m[1]) if (m := re.search(rb'\ncounters=\{[^{}]*?\n\t?' + name + rb'=(\d+)', text)) else 0
+                for name in PORTRAIT_COUNTERS]
+    text = PORTRAIT.sub(b'', text)
+    head, start, rest = text.partition(b'\ncounters={')
+    block, end, rest = rest.partition(b'}')
+    for name in PORTRAIT_COUNTERS:
+        block = re.sub(rb'(\n\t?' + name + rb'=)\d+', rb'\g<1>0', block)
+    return appearances, counters, hashlib.sha256(b''.join((head, start, block, end, rest))).hexdigest()
+
+
+def only_portraits(a, b):
+    """How many characters have an appearance in just one of two saves that are equal otherwise, or 0.
+    The interface stores it, with a command, when it shows a portrait for the first time. Whether it
+    gets to show one depends on the frames drawn and on the mouse, in the unpatched game too."""
+    (first, count_a, rest_a), (second, count_b, rest_b) = split_portraits(a), split_portraits(b)
+    added, removed = sum((second - first).values()), sum((first - second).values())
+    same = rest_a == rest_b and all(y - x == added - removed for x, y in zip(count_a, count_b))
+    return added + removed if same else 0
+
+
 def compare_saves(a, b):
     first, second = Save(a), Save(b)
     if not first.zip or not second.zip:
         print('  plain-text saves; ignoring the checksum, wall-clock time and tooltip handles')
         with without_clock(a) as x, without_clock(b) as y:
-            return report('<file>', x, y, (a.stat().st_size, b.stat().st_size)), True
+            same = report('<file>', x, y, (a.stat().st_size, b.stat().st_size))
+        if not same and (count := only_portraits(a, b)):
+            print(f'  the only difference is the stored appearance of {count} characters whose portrait was shown')
+        return same, True
     print(f'  {"header line":<14}' + ('identical' if first.line == second.line
                                       else f'differs: {first.line!r} / {second.line!r}'))
     meta = report('header meta', io.BytesIO(first.meta), io.BytesIO(second.meta), (len(first.meta), len(second.meta)))

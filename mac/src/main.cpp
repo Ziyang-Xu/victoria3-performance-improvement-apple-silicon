@@ -32,7 +32,11 @@ Feature features[] = {
     {"migration_sort", migration_sort::collect, migration_sort::report},
     {"migration_scan", migration_scan::collect, migration_scan::report},
     {"movement_predict", movement_predict::collect, movement_predict::report},
+    {"queue_valid", queue_valid::collect, queue_valid::report},
+    {"db_access", db_access::collect, db_access::report},
     {"pace", pace::collect, pace::report, pace::start},
+    {"frame_pace", frame_pace::collect, frame_pace::report},  // these two need pace for its idle()
+    {"gui_pace", gui_pace::collect, gui_pace::report},
     {"diag", diag::collect, diag::report, nullptr, "V3PERF_DIAG"},
 };
 

@@ -79,6 +79,15 @@ def usage(pid):
     return dict(cpu=(counter[0] + counter[1]) * 125 / 3 / 1e9, instructions=counter[29], cycles=counter[30])
 
 
+def input_events():
+    """Keyboard and mouse events since login. Moving the mouse over the game can show portraits, and
+    the game then saves the appearance of these characters: such a run may end in a different save."""
+    services = ctypes.CDLL('/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices')
+    count = services.CGEventSourceCounterForEventType
+    count.argtypes, count.restype = [ctypes.c_int32, ctypes.c_uint32], ctypes.c_uint32
+    return count(1, 0xffffffff)  # kCGEventSourceStateHIDSystemState, kCGAnyInputEventType
+
+
 def memory(pid):
     """Megabytes by kind. mimalloc tags its regions 100, which macOS prints as IOAccelerator, so
     that line is the game's heap; only the lines marked (graphics) and IOSurface are the GPU's."""
@@ -170,6 +179,7 @@ def main():
     out = (folder / 'stdout.txt').open('wb')
     game = subprocess.Popen(args, cwd=o.game / 'binaries', env=env, stdout=out, stderr=out)
     print(f'{folder} pid={game.pid} window {start:%Y-%m-%d}..{end:%Y-%m-%d} until {until}', flush=True)
+    touched = input_events()
     began, offset, ticks, used, swap, held = time.perf_counter(), 0, [], {}, {}, {}
     log, sampler, sampled = folder / 'logs/dedicated_server.log', None, False
     try:
@@ -215,7 +225,8 @@ def main():
         shutil.rmtree(folder / 'shadercache', ignore_errors=True)
 
     times = dict(ticks)
-    result = dict(name=o.name, exit=game.returncode, ticks=len(ticks), mods=len(mods))
+    result = dict(name=o.name, exit=game.returncode, ticks=len(ticks), mods=len(mods),
+                  input_events=input_events() - touched)
     if start in times and end in times:
         secs = times[end] - times[start]
         window = [(d, t) for d, t in ticks if start <= d <= end]
