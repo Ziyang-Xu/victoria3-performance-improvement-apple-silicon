@@ -134,6 +134,18 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
 }
 
+namespace v3mac::gfx_census {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+void start();
+}
+
+namespace v3mac::heap_census {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+void start();
+}
+
 namespace v3mac::save_test {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();

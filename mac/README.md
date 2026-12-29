@@ -61,6 +61,8 @@ python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
 | `V3PERF_DIAG=1` | 启用 `diag` |
 | `V3PERF_TEST_PORTRAIT=10:人物,人物…` | 测试用：从第 10 个 tick 起，每个 tick 替界面发一条肖像命令，人物填存档 `character_manager` 里的编号 |
 | `V3PERF_TEST_SAVE=N` | 测试用：每次自动存档前，先写 N 份玩家平时得到的那种二进制压缩存档（`played.v3`），并在日志里记录耗时 |
+| `V3PERF_GFX_MEMORY=文件` | 测试用：每 10 秒把游戏现存的 Metal 贴图和缓冲写成 CSV，并在日志里记录合计 |
+| `V3PERF_HEAP=文件` | 测试用：每 10 秒把堆的来源写进文件，每行是一页内存的字节数、块大小和申请它的调用栈（链接地址） |
 
 ## 测试
 

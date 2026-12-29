@@ -46,6 +46,8 @@ Feature features[] = {
     {"wake", wake::collect, wake::report, wake::start},
     {"portrait_test", portrait_test::collect, portrait_test::report, nullptr, "V3PERF_TEST_PORTRAIT"},
     {"save_test", save_test::collect, save_test::report, nullptr, "V3PERF_TEST_SAVE"},
+    {"gfx_census", gfx_census::collect, gfx_census::report, gfx_census::start, "V3PERF_GFX_MEMORY"},
+    {"heap_census", heap_census::collect, heap_census::report, heap_census::start, "V3PERF_HEAP"},
     {"diag", diag::collect, diag::report, nullptr, "V3PERF_DIAG"},
 };
 
@@ -81,7 +83,7 @@ __attribute__((constructor)) void start() {
     log("active features=%s hooks=%zu", names.c_str(), hooks.size());
     for (const auto& f : features)
         if (f.on && f.start) f.start();
-    if (!counting()) return;
+    if (!counting() && !std::getenv("V3PERF_GFX_MEMORY") && !std::getenv("V3PERF_HEAP")) return;
     pthread_t thread;
     if (!pthread_create(&thread, nullptr, reporter, nullptr)) pthread_detach(thread);
 }
