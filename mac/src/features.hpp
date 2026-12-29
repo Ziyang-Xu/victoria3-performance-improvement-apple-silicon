@@ -91,6 +91,17 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
 }
 
+namespace v3mac::ship_usage {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
+namespace v3mac::yield {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void start();
+void report();
+}
+
 namespace v3mac::diag {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();

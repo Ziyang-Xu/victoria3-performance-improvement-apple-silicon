@@ -27,7 +27,8 @@
 | `map_diorama_opt`、`marker_diff_fast` | 待测 | 地图类，需要看主线程 |
 | `compact_save` | 待测 | 需要单独测自动存档耗时 |
 | `adaptive_pace` | 暂缓 | 在重 tick 里把画面间隔拉到 150 ms。限帧后 tick 内等锁只剩约 6%，再拉长会明显卡顿 |
-| `wait`、`yield_fast_skip` | 待测 | 调度类 |
+| `wait` | 已覆盖 | `yield`。上游改成短自旋；Mac 上的问题不同，是 `sched_yield` 会压低调用者的优先级，换一种让出方式即可。收益小，主要是减少停顿 |
+| `yield_fast_skip` | 待测 | 调度类 |
 | `state_trades_fast`、`market_delta_fast`、`goods_price_fast` | 待测 | 经济类 |
 | `fast_isqrt` | 待测 | 定点数开方 |
 | `astar_fast`、`supply_astar_fast` | 暂缓 | 1897 年 2 月窗口约占 1%。战争期可能更高，测过战争存档再定 |
@@ -55,7 +56,7 @@
 | 修正器 | 4.9% | 1.4% |
 | 人口增长 | 3.0% | 2.5% |
 
-**Mac 版独有**：`goods`（商品读取）、`db_access`（数据库读取）、`profession_cap`（职业人数上限）、`unit_number`（部队编号）。它们是在 Mac 上采样发现的热点。
+**Mac 版独有**：`goods`（商品读取）、`db_access`（数据库读取）、`ship_usage`（顶栏造船用量）、`profession_cap`（职业人数上限）、`unit_number`（部队编号）。它们是在 Mac 上采样发现的热点。
 
 ## 画面与模拟的相互等待
 
@@ -69,6 +70,7 @@
 
 - `frame_pace`：无操作且以最高速运行时，画面限到约 20 帧/秒，中间各圈只走逻辑。主循环在 tick 结束时被唤醒，立即发出下一个。
 - `gui_pace`：缩短每帧持锁的时间。`frame_pace` 之后帧数已经很少，它单独的收益变小。
+- `ship_usage`：去掉界面里最贵的一个数字。它对有人操作时同样有效，前两项则不是。
 
 验证要点：
 
