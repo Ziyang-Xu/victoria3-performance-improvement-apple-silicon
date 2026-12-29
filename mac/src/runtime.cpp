@@ -234,7 +234,7 @@ void log(const char* format, ...) {
 }
 
 bool counting() {
-    static const bool value = std::getenv("V3PERF_SHADOW") || std::getenv("V3PERF_DIAG");
+    static const bool value = std::getenv("V3PERF_SHADOW") || std::getenv("V3PERF_DIAG") || std::getenv("V3PERF_SPLIT");
     return value;
 }
 

@@ -46,7 +46,7 @@ std::size_t relocate(const std::uint32_t* code, std::uintptr_t pc, std::uint32_t
 
 void log(const char* format, ...) __attribute__((format(printf, 1, 2)));
 // Counters on paths shared by all workers cost more than the work saved, so they only run with
-// V3PERF_SHADOW or V3PERF_DIAG.
+// V3PERF_SHADOW, V3PERF_DIAG or V3PERF_SPLIT.
 bool counting();
 bool enabled(const char* feature);  // false when listed in V3PERF_OFF (comma separated) or V3PERF_OFF=all
 

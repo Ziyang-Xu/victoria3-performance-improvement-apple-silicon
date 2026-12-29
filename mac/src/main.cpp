@@ -28,6 +28,8 @@ Feature features[] = {
     {"migration_lookup", migration_lookup::collect, migration_lookup::report},
     {"profession_cap", profession_cap::collect, profession_cap::report},
     {"unit_number", unit_number::collect, unit_number::report},
+    {"pop_set", pop_set::collect, pop_set::report},
+    {"migration_sort", migration_sort::collect, migration_sort::report},
     {"pace", pace::collect, pace::report, pace::start},
     {"diag", diag::collect, diag::report, nullptr, "V3PERF_DIAG"},
 };
@@ -35,7 +37,7 @@ Feature features[] = {
 void* reporter(void*) {
     pthread_setname_np("v3perf-report");
     for (;;) {
-        sleep(30);
+        sleep(10);
         for (const auto& f : features)
             if (f.on) f.report();
     }

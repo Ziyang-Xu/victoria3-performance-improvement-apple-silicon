@@ -27,6 +27,8 @@ python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
 | `goods` | 读取商品数量时直接看位图，不再每次查询商品数据库 | 否，与原版逐项比对 |
 | `migration_lookup` | 移民计算查一个文化的数值时，不再复制整张表 | 否，与原版逐项比对 |
 | `profession_cap` | 缓存职业人数上限的对数计算 | 否，与原版逐项比对 |
+| `pop_set` | 从利益集团和政治运动里移除人口时，用向量指令查找，不再逐个比较 | 否，与原版逐项比对 |
+| `migration_sort` | 移民目标州排序时，每个州只评分一次 | 否，与原版逐项比对 |
 | `unit_number` | 新部队编号由排序查找改为线性查找 | 否，与原版逐项比对 |
 | `pace` | 1.5 秒无键鼠输入时，把 tick 内让渲染插队的间隔由 1 ms 放宽到 50 ms；有输入立即恢复 | 否，只改变出帧时机 |
 | `diag` | 按 tick 任务统计墙钟与等待时间，默认关闭 | 否 |
@@ -39,6 +41,7 @@ python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
 | `V3PERF_PACE_MS=0..100` | 无操作时的间隔，`0` 关闭，默认 50 |
 | `V3PERF_PACE_ALWAYS=1` | 测速用：忽略键鼠输入 |
 | `V3PERF_SHADOW=N` | 每 N 次调用让原版同时计算并比对，日志中 `mismatched` 必须为 0 |
+| `V3PERF_SPLIT=1` | 同一局里让原版与新代码轮流处理调用，分别计时（支持 `pop_set`、`migration_sort`） |
 | `V3PERF_DIAG=1` | 启用 `diag` |
 
 ## 测试
@@ -46,12 +49,15 @@ python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
 ```sh
 python3 mac/scripts/bench.py 名称 --save 存档.v3 --days 59 --dylib dist-mac/libv3perf.dylib --env V3PERF_PACE_ALWAYS=1
 python3 mac/scripts/compare_runs.py 运行目录A 运行目录B
+python3 mac/scripts/ab.py 场景 --rounds 3 native old:V3PERF_OFF=pop_set new:V3PERF_PACE_ALWAYS=1
 ```
 
-`bench.py` 在 `.local/runs/` 里建独立用户目录，不读写真实存档。`compare_runs.py` 比较两次运行的最终存档，只忽略保存时的真实时间和覆盖它的文件头校验值。
+`bench.py` 在 `.local/runs/` 里建独立用户目录，不读写真实存档。`compare_runs.py` 比较两次运行的最终存档，只忽略保存时的真实时间和覆盖它的文件头校验值。`ab.py` 交替运行多个配置，每次都把最终存档与原版比对，并把结果追加到 `.local/ab.jsonl`；场景写在 `.local/scenes.json`，格式见脚本开头。
 
 - 同一时间只能跑一个游戏实例。大型 Mod 存档的进程占用可达 14 GB。
 - 测速时不要让前后两组的功能之外还有差别。影子校验、后台编译和别的重负载都会改变结果。
+- **小于 15% 的单项收益用 `V3PERF_SPLIT`**，不要靠整局耗时判断。
+- **Mod 要与存档一致**。`bench.py` 会核对存档里的 Mod 名单；用 `--content` 指定一份固定的 `content_load.json`，以免启动器里改了 Mod 组合后测到别的东西。
 - 原版与补丁版交替运行，各跑至少两次。编辑器滚动大段输出也会占用一个核，测速时不要操作电脑。
 - `V3PERF_DIAG` 和 `V3PERF_SHADOW` 会启用热路径计数，明显拖慢游戏，不能用于测速。
 - 测速期间有人用键鼠会让 `pace` 退回原版，须加 `V3PERF_PACE_ALWAYS=1`。

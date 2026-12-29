@@ -16,10 +16,12 @@ import signal
 import subprocess
 import sys
 import time
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
-from benchmark_save import custom_window, read_date  # noqa: E402
+import benchmark_save  # noqa: E402
+from benchmark_save import custom_window  # noqa: E402
 
 LOCAL = ROOT / '.local'
 GAME = Path.home() / 'Library/Application Support/Steam/steamapps/common/Victoria 3'
@@ -27,12 +29,47 @@ USER = Path.home() / 'Documents/Paradox Interactive/Victoria 3'
 TICK = re.compile(rb'Processing Tick:\s*(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?')
 
 
-def prepare(folder, save, user, autosave):
+def metadata(path):
+    """The uncompressed metadata at the head of a save; SAV0105 keeps it in the ZIP instead."""
+    with path.open('rb') as f:
+        line = f.readline(26)
+        if line.startswith(b'SAV0105'):
+            with zipfile.ZipFile(f) as z:
+                return line, z.read('meta')
+        return line, f.read(int(line[15:23], 16))
+
+
+def read_date(path):
+    line, meta = metadata(path)
+    if not line.startswith(b'SAV0105'):
+        return benchmark_save.read_date(path)
+    at = meta.index(benchmark_save._DATE_TOKEN) + len(benchmark_save._DATE_TOKEN)
+    days, hour = divmod(int.from_bytes(meta[at:at + 4], 'little', signed=True), 24)
+    return benchmark_save._from_days(-5000, days).replace(hour=hour)
+
+
+def playset(content, save):
+    """Names of the enabled mods. A save replayed with other mods would measure something else."""
+    names, meta = [], metadata(save)[1]
+    for mod in content.get('enabledMods', []):
+        info = Path(mod['path']) / '.metadata/metadata.json'
+        names.append(json.loads(info.read_text('utf-8-sig'))['name'])
+    missing = [n for n in names if n.encode() not in meta]
+    if missing:
+        sys.exit(f'not in the mod list of {save.name}: {", ".join(missing)}')
+    return names
+
+
+def swapins():
+    text = subprocess.run(['vm_stat'], capture_output=True, text=True).stdout
+    return int(re.search(r'Swapins:\s+(\d+)', text)[1])
+
+
+def prepare(folder, save, user, content, autosave):
     folder.mkdir(parents=True)
     (folder / 'save games').mkdir()
     shutil.copyfile(save, folder / 'save games/input.v3')
     settings = json.loads((user / 'pdx_settings.json').read_text('utf-8-sig'))
-    content = json.loads((user / 'content_load.json').read_text('utf-8-sig'))
     for data in (settings, content):
         for key in [k for k in data if k.casefold() == 'account']:
             del data[key]
@@ -51,6 +88,7 @@ def main():
     p.add_argument('--days', type=int, default=120)
     p.add_argument('--game', type=Path, default=GAME)
     p.add_argument('--user', type=Path, default=USER)
+    p.add_argument('--content', type=Path, help='playset (content_load.json); default: the one the launcher last used')
     p.add_argument('--dylib', type=Path, help='library to insert; omit for the unpatched game')
     p.add_argument('--env', action='append', default=[], metavar='K=V')
     p.add_argument('--arg', action='append', default=[], help='extra game argument')
@@ -73,7 +111,9 @@ def main():
     year, month = (end.year, 7) if end.month < 7 else (end.year + 1, 1)
     until = o.until or f'{year}.{month}.2'
     folder = LOCAL / 'runs' / f'{o.name}_{dt.datetime.now():%m%d_%H%M%S}'
-    prepare(folder, o.save.resolve(strict=True), o.user, o.autosave)
+    content = json.loads((o.content or o.user / 'content_load.json').read_text('utf-8-sig'))
+    mods = playset(content, o.save)
+    prepare(folder, o.save.resolve(strict=True), o.user, content, o.autosave)
 
     exe = o.game / 'binaries/victoria3.app/Contents/MacOS/victoria3'
     env = {k: v for k, v in os.environ.items() if not k.startswith(('DYLD_', 'V3PERF_', 'MIMALLOC_'))}
@@ -90,7 +130,7 @@ def main():
     out = (folder / 'stdout.txt').open('wb')
     game = subprocess.Popen(args, cwd=o.game / 'binaries', env=env, stdout=out, stderr=out)
     print(f'{folder} pid={game.pid} window {start:%Y-%m-%d}..{end:%Y-%m-%d} until {until}', flush=True)
-    began, offset, ticks, cpu = time.perf_counter(), 0, [], {}
+    began, offset, ticks, cpu, swap = time.perf_counter(), 0, [], {}, {}
     log, sampler, sampled = folder / 'logs/dedicated_server.log', None, False
     try:
         while game.poll() is None:
@@ -113,6 +153,7 @@ def main():
                             if date in (start, end):
                                 cpu[date] = subprocess.run(['ps', '-o', 'time=', '-p', str(game.pid)],
                                                            capture_output=True, text=True).stdout.strip()
+                                swap[date] = swapins()
                 if o.sample and not sampled and ticks and ticks[-1][0] >= start:
                     sampled = True
                     sampler = subprocess.Popen(['sample', str(game.pid), str(o.sample), '1', '-mayDie',
@@ -133,7 +174,7 @@ def main():
         shutil.rmtree(folder / 'shadercache', ignore_errors=True)
 
     times = dict(ticks)
-    result = dict(name=o.name, exit=game.returncode, ticks=len(ticks))
+    result = dict(name=o.name, exit=game.returncode, ticks=len(ticks), mods=len(mods))
     if start in times and end in times:
         secs = times[end] - times[start]
         window = [(d, t) for d, t in ticks if start <= d <= end]
@@ -146,6 +187,7 @@ def main():
             return total
         result.update(seconds=round(secs, 2), days_per_s=round(o.days / secs, 3),
                       cpu_s=round(cpu_s(cpu[end]) - cpu_s(cpu[start]), 1),
+                      swapped_in_mb=round((swap[end] - swap[start]) * os.sysconf('SC_PAGE_SIZE') / 1e6),
                       slowest_ticks=[(round(s, 2), d) for s, d in steps[:8]])
     saves = sorted((folder / 'save games').glob('autosave*.v3'), key=lambda f: f.stat().st_mtime)
     if saves:

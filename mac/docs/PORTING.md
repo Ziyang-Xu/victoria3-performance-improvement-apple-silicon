@@ -15,8 +15,8 @@
 | `copy_slots` | 已覆盖 | `migration_lookup` 不再复制整表，无需复用复制缓冲 |
 | `smart_pace` | 部分 | `pace`：无键鼠输入 1.5 秒后把插队渲染的间隔放宽到 50 ms。缺游戏速度与暂停判断、开局宽限期、事件唤醒 |
 | `queue_eval_fast`、`invest_priority_fast` | 部分 | `invest`：缓存评分期间 4 个与候选建筑无关的查询。没有队列索引，也没有并行预计算 |
-| `pop_set_fast` | 待做 | 上限约 2.3% |
-| `migration_commit_fast` | 待做 | 串行提交约占 1.65% |
+| `pop_set_fast` | 已覆盖 | `pop_set`：用 NEON 一次比较 16 个元素。上游维护影子索引，要加锁并处理读档失效；这里没有额外状态 |
+| `migration_commit_fast` | 部分 | `migration_sort`：目标州排序时每州只评分一次。提交阶段（`DoMigration`）约 1.5%，尚未处理 |
 | `gui_update_skip`、`military_gui_cache` | 待测 | 界面类，需要看主线程 |
 | `map_diorama_opt`、`marker_diff_fast` | 待测 | 地图类，需要看主线程 |
 | `compact_save` | 待测 | 需要单独测自动存档耗时 |
@@ -33,7 +33,9 @@
 | 进房重建、编队区域排序、`oos_checksum_fast`、`infra_sync_fix` | 不做 | 联机功能 |
 | `V3Scheduler.dll`、`V3Memory.dll` | 不做 | 依赖 Windows CPU Sets、EcoQoS 和 mimalloc 选项 |
 
-占比来自一份 1897 年存档的单个窗口，换时期或换存档会变。
+占比来自一份 1897 年存档，换时期或换存档会变。
+
+四月窗口重新采样后（新编译，`pace` 开启），模拟线程的大头依次是：等渲染线程归还世界锁约 10%、移民 9.3%（排序优化前）、人口增长 6.4%、就业 4.7%、修正器 4.6%、价格缓存刷新 3.6%。
 
 **Mac 版独有**：`goods`（商品读取）、`profession_cap`（职业人数上限）、`unit_number`（部队编号）。它们是在 Mac 上采样发现的热点。
 
@@ -42,16 +44,17 @@
 先测再做。每一步都要有前后数据，没有收益就不进默认配置，并把结论写回上表。
 
 1. **扩大采样**：除 1897 年后期存档外，加入同一 Mod 组合的 1836 年开局存档；同时统计模拟线程、工作线程和主线程（界面与渲染）。
-2. **`pop_set_fast`**，然后 **`migration_commit_fast`**。
-3. **界面与地图**：四项一起采样，只移植占比明显的。
-4. **自动存档**：测 `compact_save` 对应的耗时。
-5. **经济与政治**：`state_trades_fast`、`market_delta_fast`、`cnpm_fast`。
-6. **节流补全**：游戏速度与暂停判断、`adaptive_pace`、`wait`。
+2. **`pop_set_fast`**，然后 **`migration_commit_fast`**（已完成主要部分）。
+3. **等渲染锁**：`adaptive_pace` 与 `gui_update_skip` 针对的是同一段等待，先测前者。
+4. **人口增长与合并**：上游没有对应项，但在 Mac 上占比靠前。
+5. **自动存档**：测 `compact_save` 对应的耗时。
+6. **经济与政治**：`state_trades_fast`、`market_delta_fast`、`cnpm_fast`。
+7. **节流补全**：游戏速度与暂停判断、`wait`。地图类两项随采样结果决定。
 
 ## 每项的完成标准
 
 1. 反汇编确认同样的低效在 Mac 版里存在，并记录占比。
 2. 纯逻辑部分有离线测试。
-3. 游戏内影子校验零偏差，两份测试存档都要跑。
+3. 游戏内影子校验零偏差，开局和后期两份存档都要跑。
 4. 最终存档与原版逐字节一致（只忽略保存时间和文件头校验值）。
-5. 开关该功能交替测速，各至少 3 次，数据记入 [MEASUREMENTS.md](MEASUREMENTS.md)。
+5. 单项收益用 `V3PERF_SPLIT=1` 在同一局里交替计时；整体收益每批测一次，与原版交替各至少 3 次。数据记入 [MEASUREMENTS.md](MEASUREMENTS.md)。

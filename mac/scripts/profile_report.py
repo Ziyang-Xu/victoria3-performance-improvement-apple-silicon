@@ -50,12 +50,29 @@ def self_counts(rows):
             yield name, own, chain
 
 
+def clean(name):
+    return re.sub(r'\s+\(in .*', '', name)
+
+
+def task_of(frames):
+    """The tick task a stack belongs to: its class if it has one, else the function it runs."""
+    for frame in frames:
+        if m := TASK.search(frame):
+            return m[0].split('::')[-1]
+    skip = ('ExecuteTickTask', 'ParallelFor', 'CallstackPadding', 'ProcessCommands')
+    for marker in ('ExecuteTickTask', 'InternalExecute', 'CallstackPadding'):
+        at = max((i for i, f in enumerate(frames) if marker in f), default=None)
+        if at is not None:
+            inner = next((f for f in frames[at + 1:] if not any(x in f for x in skip)), frames[at])
+            return inner.split('(')[0] if inner[0] != '(' else inner
+    return '(between commands)'
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('file')
     p.add_argument('-n', type=int, default=30)
     o = p.parse_args()
-    clean = lambda s: re.sub(r'\s+\(in .*', '', s)
     hot = collections.Counter()
     print('busy%  thread')
     for title, total, rows in parse(o.file):
@@ -67,9 +84,7 @@ def main():
                 busy += own
                 hot[clean(name)] += own
             if session:
-                where = next((m[0].split('::')[-1] for c in reversed(chain + [name]) if (m := TASK.search(c))), None)
-                if where is None:
-                    where = next((clean(c) for c in reversed(chain) if 'InternalExecute' in c), '(outside commands)')
+                where = task_of([clean(c) for c in reversed(chain)] + [clean(name)])
                 tasks[where, 'idle' if IDLE.search(name) else 'busy'] += own
                 inclusive[where] += own
         if busy > total * .01:
