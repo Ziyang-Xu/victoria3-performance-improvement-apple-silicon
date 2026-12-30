@@ -77,6 +77,7 @@ Feature features[] = {
     {"gui_pace", gui_pace::collect, gui_pace::report},
     {"map_pace", map_pace::collect, map_pace::report},
     {"gui_counts", gui_counts::collect, gui_counts::report},
+    {"hidden_routes", hidden_routes::collect, hidden_routes::report},
     {"yield", yield::collect, yield::report, yield::start},
     {"wake", wake::collect, wake::report, wake::start},
     {"portrait_test", portrait_test::collect, portrait_test::report, nullptr, "V3PERF_TEST_PORTRAIT"},

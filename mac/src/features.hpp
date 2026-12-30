@@ -220,6 +220,11 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
 }
 
+namespace v3mac::hidden_routes {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
 namespace v3mac::balance {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
