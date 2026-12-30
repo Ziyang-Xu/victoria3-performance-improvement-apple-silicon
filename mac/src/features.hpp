@@ -259,6 +259,7 @@ void report();
 namespace v3mac::army_power {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
+std::uint64_t batch();  // the same number while one group of units is being moved or raised, 0 otherwise
 }
 
 namespace v3mac::naval {
