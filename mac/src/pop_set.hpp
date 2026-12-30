@@ -1,11 +1,13 @@
 #pragma once
 // Removal of a pop from the member set of an interest group or a political movement (1.15.3 arm64).
 // The set is a Robin Hood hash set plus a compact array. The native code scans the whole array one
-// element at a time; this scan compares 16 at once and leaves the same bytes behind, duplicates
-// included. Free of game dependencies.
+// element at a time. Here a table remembers where in its array a pop was put, and the scan, for pops
+// that are not where the table says, compares 16 at once. Free of game dependencies.
 #include <arm_neon.h>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 
 namespace v3mac::pop_set {
 
@@ -52,13 +54,48 @@ inline std::int32_t scan(const std::uint32_t* ids, std::int32_t i, std::int32_t 
     return i;
 }
 
-// False if the set does not hold the pop; nothing changes then.
-inline bool remove(const Set& set, std::uint32_t id) {
+// Where the pops of all sets were last seen in the arrays. A wrong or lost entry does no harm: it
+// only counts if the pop is really there, and a pop is in the array of a set only once. So this
+// needs no locks and need not know about every change.
+class Places {
+    static constexpr unsigned kBits = 22, kSets = 12;
+    static constexpr std::int32_t kSmall = 64;  // faster to scan
+    std::unique_ptr<std::atomic<std::int32_t>[]> places_{new std::atomic<std::int32_t>[std::size_t{1} << kBits]};
+    std::unique_ptr<std::atomic<std::int64_t>[]> scanned_{new std::atomic<std::int64_t>[std::size_t{1} << kSets]};
+
+    static std::uint64_t mix(const void* set, std::uint64_t id) {
+        return (reinterpret_cast<std::uintptr_t>(set) * 0x9e3779b97f4a7c15u ^ id) * 0xd6e8feb86659fd93u;
+    }
+    std::atomic<std::int32_t>& place(const void* set, std::uint32_t id) const { return places_[mix(set, id) >> (64 - kBits)]; }
+
+public:
+    void put(const void* set, std::uint32_t id, std::int32_t i) { place(set, id).store(i, std::memory_order_relaxed); }
+
+    // Index of id, or count.
+    std::int32_t find(const void* key, const Set& set, std::uint32_t id) {
+        const std::int32_t count = set.count;
+        if (count < kSmall) return scan(set.ids, 0, count, id);
+        const auto i = place(key, id).load(std::memory_order_relaxed);
+        if (i >= 0 && i < count && set.ids[i] == id) return i;
+        // Notes the whole array once scanning has cost more than that.
+        auto& scanned = scanned_[mix(key, 0) >> (64 - kSets)];
+        if (scanned.fetch_add(count, std::memory_order_relaxed) > 32 * std::int64_t{count}) {
+            scanned.store(0, std::memory_order_relaxed);
+            for (std::int32_t k = 0; k < count; ++k) put(key, set.ids[k], k);
+        }
+        return scan(set.ids, 0, count, id);
+    }
+};
+
+// False if the set does not hold the pop; nothing changes then. `key` tells the sets apart.
+inline bool remove(const Set& set, std::uint32_t id, Places& places, const void* key) {
     Bucket* b = find(set, id);
     if (!b) return false;
-    std::int32_t count = set.count;
-    for (std::int32_t i = 0; (i = scan(set.ids, i, count, id)) < count;) set.ids[i] = set.ids[--count];
-    if (count < set.count) set.count = count;
+    if (const auto i = places.find(key, set, id); i < set.count) {
+        const auto last = set.ids[--set.count];
+        set.ids[i] = last;
+        places.put(key, last, i);
+    }
     for (; b[1].distance >= 2; ++b) b->distance = b[1].distance - 1, b->id = b[1].id;
     b->distance = 0;
     --set.used;

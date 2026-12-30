@@ -49,6 +49,7 @@ Feature features[] = {
     {"unit_modifier", unit_modifier::collect, unit_modifier::report},
     {"modifier_add", modifier_add::collect, modifier_add::report},
     {"flag_strings", flag_strings::collect, flag_strings::report},
+    {"naval", naval::collect, naval::report},
     {"unit_count", unit_count::collect, unit_count::report},
     {"state_trades", state_trades::collect, state_trades::report},
     {"substitution", substitution::collect, substitution::report},

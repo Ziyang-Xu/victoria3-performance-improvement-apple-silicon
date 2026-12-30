@@ -17,12 +17,14 @@ struct Image {
 };
 
 const Image& image();
+inline std::intptr_t known_slide = 0;  // image().slide once image() has run, which happens before the game's threads exist
 bool uuid_matches();
 
 // Absolute link-time address (as printed by nm / disasm.py) to runtime address.
 template<class T = void*>
 T at(std::uintptr_t link_address) {
-    return reinterpret_cast<T>(link_address + image().slide);
+    const std::intptr_t slide = known_slide;
+    return reinterpret_cast<T>(link_address + (slide ? slide : image().slide));
 }
 
 struct Symbol {

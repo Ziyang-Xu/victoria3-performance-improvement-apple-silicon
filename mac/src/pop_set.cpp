@@ -11,6 +11,7 @@ namespace v3mac::pop_set {
 namespace {
 
 using Remove = void (*)(std::uint8_t* self, const void* pop);
+using Add = std::uint64_t (*)(std::uint8_t* self, const void* pop);
 using Access = void* (*)(const std::uint32_t* ref);
 using IncreaseCounter = void (*)(void* counters, std::uint32_t index);
 Access access_group;
@@ -20,6 +21,7 @@ struct Layout { std::size_t buckets, used, mask, max_distance, ids, count; };
 constexpr Layout kMovement{0xf8, 0x100, 0x104, 0x108, 0x158, 0x164};
 constexpr Layout kGroup{0x30, 0x38, 0x3c, 0x40, 0x1b0, 0x1bc};
 
+Places places;
 std::uint64_t shadow = 0;  // compare every Nth removal with the native result; 0 = never
 thread_local std::uint64_t turn = 0;
 
@@ -45,7 +47,7 @@ void check(Kind& kind, std::uint8_t* self, const void* pop) {
     std::vector<Bucket> buckets(real.buckets, real.buckets + slots);
     std::vector<std::uint32_t> ids(real.ids, real.ids + real.count);
     std::int32_t used = real.used, count = real.count;
-    remove({buckets.data(), used, real.mask, ids.data(), count}, read<std::uint32_t>(pop, 8));
+    remove({buckets.data(), used, real.mask, ids.data(), count}, read<std::uint32_t>(pop, 8), places, self);
     kind.native(self, pop);
     const Set after = view(kind, self);
     const bool same = after.buckets == real.buckets && after.ids == real.ids && used == after.used && count == after.count &&
@@ -60,7 +62,7 @@ template<class After>
 void replace(Kind& kind, std::uint8_t* self, const void* pop, After after) {
     if (multiplayer()) return kind.native(self, pop);
     const auto ours = [&] {
-        if (remove(view(kind, self), read<std::uint32_t>(pop, 8))) after();
+        if (remove(view(kind, self), read<std::uint32_t>(pop, 8), places, self)) after();
     };
     if (!counting()) return ours();
     const auto length = static_cast<std::uint64_t>(view(kind, self).count);
@@ -85,6 +87,24 @@ void remove_member(std::uint8_t* self, const void* pop) {
     });
 }
 
+// A new pop goes to the end of the array.
+Add add_supporter, add_member;
+void note(const Kind& kind, std::uint8_t* self, const void* pop) {
+    const Set set = view(kind, self);
+    const auto id = read<std::uint32_t>(pop, 8);
+    if (set.count > 0 && set.ids[set.count - 1] == id) places.put(self, id, set.count - 1);
+}
+std::uint64_t on_add_supporter(std::uint8_t* self, const void* pop) {
+    const auto result = add_supporter(self, pop);
+    note(movement, self, pop);
+    return result;
+}
+std::uint64_t on_add_member(std::uint8_t* self, const void* pop) {
+    const auto result = add_member(self, pop);
+    note(group, self, pop);
+    return result;
+}
+
 } // namespace
 
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
@@ -95,6 +115,11 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
                        reinterpret_cast<void**>(&increase_counter)});
     symbols.push_back({"__ZN18CPoliticalMovement22TryRemoveSupportingPopEPK4CPop", reinterpret_cast<void**>(&movement.target)});
     symbols.push_back({"__ZN14CInterestGroup18TryRemoveMemberPopEPK4CPop", reinterpret_cast<void**>(&group.target)});
+    static void *add_supporter_at, *add_member_at;
+    symbols.push_back({"__ZN18CPoliticalMovement19TryAddSupportingPopEPK4CPop", &add_supporter_at});
+    symbols.push_back({"__ZN14CInterestGroup15TryAddMemberPopEPK4CPop", &add_member_at});
+    hooks.push_back({&add_supporter_at, reinterpret_cast<void*>(on_add_supporter), reinterpret_cast<void**>(&add_supporter)});
+    hooks.push_back({&add_member_at, reinterpret_cast<void*>(on_add_member), reinterpret_cast<void**>(&add_member)});
     hooks.push_back({&movement.target, reinterpret_cast<void*>(remove_supporter), reinterpret_cast<void**>(&movement.native)});
     hooks.push_back({&group.target, reinterpret_cast<void*>(remove_member), reinterpret_cast<void**>(&group.native)});
 }

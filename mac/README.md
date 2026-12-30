@@ -31,7 +31,7 @@ python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
 | `prestige_cost` | 计算特色商品占成本的比例时，不再为每种商品重新扫一遍明细 | 否，与原版逐项比对 |
 | `migration_lookup` | 移民计算查一个文化的数值时，不再复制整张表 | 否，与原版逐项比对 |
 | `profession_cap` | 缓存职业人数上限的对数计算 | 否，与原版逐项比对 |
-| `pop_set` | 从利益集团和政治运动里移除人口时，用向量指令查找，不再逐个比较 | 否，与原版逐项比对 |
+| `pop_set` | 从利益集团和政治运动里移除人口时，先看上次记下的位置，不对再用向量指令查找，不再从头逐个比较 | 否，与原版逐项比对 |
 | `dead_pop` | 人口合并后要从国家和文化的名单里除名，用向量指令查找，不再逐个比较 | 否，与原版逐项比对 |
 | `pop_strength` | 汇总利益集团的政治力量时，没有人支持该集团的人口立即跳过（约六成） | 否，与原版逐项比对 |
 | `sol_modifiers` | 计算人口生活水平时，不再让所有核心争抢同一个引用计数 | 否，与原版逐项比对 |
@@ -49,7 +49,8 @@ python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
 | `modifier_add` | 合并各项加成时，不再逐格判断，清空和累加都按整块处理 | 否，与原版逐项比对 |
 | `flag_strings` | 查标记对应的文字时不再取全局锁 | 否，与原版逐项比对 |
 | `unit_count` | 统计征召兵实力时，每支部队只点一次名，不再为每个兵种各点一遍 | 否，与原版逐项比对 |
-| `state_trades` | 各州选择贸易时，每个国家禁止哪些商品只查一次条约；试算收入时不再复制整套商品表 | 否，与原版逐项比对 |
+| `naval` | 海军登陆战里，整支舰队的登陆效率只算一次，不再为每个作战单位逐船重算；找最近的友方港口时去掉多余的两两比对 | 否，与原版逐项比对 |
+| `state_trades` | 各州选择贸易时，每个国家禁止哪些商品只查一次条约；试算收入时不再复制整套商品表；一笔贸易成交后，只重算受它影响的商品 | 否，与原版逐项比对 |
 | `substitution` | 预测替代消费时只取该需求用到的几种商品，不再每次复制整张供给表 | 否，与原版逐项比对 |
 | `token_write` | 写存档时，每写一个两字节的标记都要取一次全局锁，几个线程在这里互相等。改为不取锁，直接读出那个启动后就不再变的数 | 否，写出的内容相同 |
 | `save_zip` | 存档由所有核心一起压缩，原版实际只有三个线程在压。分块方式和压缩级别不变，文件大小不变 | 否，解压后的内容相同，原版可以直接读取 |
@@ -72,7 +73,7 @@ python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
 | `V3PERF_GUI_MS=0..1000` | 无操作时界面数值的刷新间隔，`0` 关闭，默认 200 |
 | `V3PERF_PACE_ALWAYS=1` | 测速用：忽略键鼠输入 |
 | `V3PERF_SHADOW=N` | 每 N 次调用让原版同时计算并比对，日志中 `mismatched` 必须为 0。`V3PERF_SHADOW_ONLY=功能,功能` 只校验指定的功能，快得多 |
-| `V3PERF_SPLIT=1` | 同一局里让原版与新代码轮流处理调用，分别计时（支持 `pop_set`、`migration_sort`、`migration_scan`、`movement_predict`、`queue_valid`、`ship_usage`、`path_reach`、`route_memo`、`unit_supply`、`unit_count`、`state_trades`、`substitution`、`yield`，以及 `invest_parallel`、`order_memo`、`legitimacy`、`goods_pool`、`prestige_cost`、`pop_strength`、`sol_modifiers`、`unit_modifier`、`modifier_add`、`flag_strings`）；`db_access` 改为启动后测一次单次调用的耗时 |
+| `V3PERF_SPLIT=1` | 同一局里让原版与新代码轮流处理调用，分别计时（支持 `pop_set`、`migration_sort`、`migration_scan`、`movement_predict`、`queue_valid`、`ship_usage`、`path_reach`、`route_memo`、`unit_supply`、`unit_count`、`naval`、`state_trades`、`substitution`、`yield`，以及 `invest_parallel`、`order_memo`、`legitimacy`、`goods_pool`、`prestige_cost`、`pop_strength`、`sol_modifiers`、`unit_modifier`、`modifier_add`、`flag_strings`）；`db_access` 改为启动后测一次单次调用的耗时 |
 | `V3PERF_DIAG=1` | 启用 `diag` |
 | `V3PERF_TEST_PORTRAIT=10:人物,人物…` | 测试用：从第 10 个 tick 起，每个 tick 替界面发一条肖像命令，人物填存档 `character_manager` 里的编号 |
 | `V3PERF_TEST_SAVE=N` | 测试用：每次自动存档前，先写 N 份玩家平时得到的那种二进制压缩存档（`played.v3`），并在日志里记录耗时 |
@@ -117,6 +118,8 @@ python3 mac/scripts/ab.py 场景 --rounds 3 native old:V3PERF_OFF=pop_set new:V3
 - **符号**：按函数名解析，见 `disasm.py find/show/callers`。全局变量没有稳定名字时用链接地址 `at<T>()`，由 `LC_UUID` 保证版本一致。
 - **不要覆盖正在被游戏映射的 dylib**。启动器和 `bench.py` 都先复制一份再注入。
 - **找热点先用 `diag` 看单 tick 最坏值**，再对准那几天用 `bench.py --start … --sample` 采样。平均采样漏掉过占一半时间的投资尖峰。
+- **迭代计算先数轮数**：“每州选一笔最好的贸易，再全部重选”在 VC 里要转四千轮，原版只有十几轮。单看一轮并不慢，累积起来却是最大的一块。轮与轮之间只有少数输入变化时，保存上一轮的输入和结果，比对后只重算变化的部分，见 `trade_memo.hpp`。
+- **小批量也值得分派**：只剩几个州的轮次改在本线程直接算，反而更慢：不超过两个州时慢 3%，不超过八个州时慢 23%。用自旋等待的线程池，唤醒一次只要几微秒，先量再改。
 - **评分类只读阶段用 `frozen_memo.hpp` 做共享记忆**：每个阶段一个代号，槽位每代只认领一次，阶段重叠时自动停用。
 - **不要按原始字节比较或散列游戏的结构体**。字段之间的空隙没有初始化，内容每次都不同：`invest_parallel` 按字节比较订单时几乎从不命中，改为逐个比较有意义的字段后命中率为 99%。
 - **只读锁也会抢**。多个线程同时取同一把读写锁的读锁，都要改写锁上的计数，等于互相排队。数据启动后不再变时，用一次原子读取代替，见 `token_write.cpp` 和 `flag_strings.cpp`。共享对象的引用计数同理，见 `sol_modifiers.cpp`。

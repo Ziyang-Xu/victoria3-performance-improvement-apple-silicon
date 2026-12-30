@@ -50,7 +50,11 @@ Image find_image() {
 } // namespace
 
 const Image& image() {
-    static const Image value = find_image();
+    static const Image value = [] {
+        const Image found = find_image();
+        known_slide = found.slide;
+        return found;
+    }();
     return value;
 }
 

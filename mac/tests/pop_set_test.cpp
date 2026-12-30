@@ -11,6 +11,7 @@ using namespace v3mac::pop_set;
 namespace {
 
 long checks = 0, failures = 0;
+Places places;
 
 struct Table {
     std::vector<Bucket> buckets;
@@ -83,7 +84,7 @@ void native(Table& t, std::uint32_t id) {
 }
 
 void compare(Table& ours, Table& theirs, std::uint32_t id) {
-    const bool present = remove(ours.view(), id);
+    const bool present = remove(ours.view(), id, places, &ours);
     const auto used = theirs.used;
     native(theirs, id);
     ++checks;
@@ -126,13 +127,38 @@ int main() {
             if (static_cast<std::size_t>(a.used) != members.size() || a.ids.size() != members.size()) ++failures;
         }
     }
-    // Arrays the game should never produce: the id repeated, or in the table but not in the array.
-    for (int round = 0; round < 20000; ++round) {
+    // An id in the table but not in the array.
+    for (int round = 0; round < 2000; ++round) {
         Table a(6, 12);
         a.insert(7);
-        for (std::uint32_t n = random() % 60, i = 0; i < n; ++i) a.append(random() % 3 ? random() % 20 : 7);
+        for (std::uint32_t n = random() % 60, i = 0; i < n; ++i) a.append(10 + i);
         Table b = a;
         compare(a, b, 7);
+    }
+    // Large sets, with changes the table of places does not hear about: another order, sets that
+    // end and begin at the same address, and additions it was not told of.
+    for (int round = 0; round < 6; ++round) {
+        Table a(13, 24);
+        std::vector<std::uint32_t> members;
+        std::uint32_t next = 1;
+        for (int step = 0; step < 30000; ++step) {
+            if ((random() % 100 < 52 || members.size() < 100) && a.used * 10 < a.mask * 7) {
+                const auto id = next++ | random() << 24;
+                if (!a.insert(id)) continue;
+                a.append(id);
+                members.push_back(id);
+                if (random() % 4) places.put(&a, id, a.count - 1);
+                continue;
+            }
+            if (random() % 5000 == 0) std::shuffle(a.ids.begin(), a.ids.end(), random);
+            const auto k = random() % members.size();
+            Table b = a;
+            compare(a, b, members[k]);
+            members[k] = members.back();
+            members.pop_back();
+            a.ids.resize(static_cast<std::size_t>(a.count));
+            if (a.ids.size() != members.size()) ++failures;
+        }
     }
     std::printf("pop_set_test: %ld checks, %ld failures\n", checks, failures);
     return failures != 0;

@@ -158,6 +158,11 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
 }
 
+namespace v3mac::naval {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
 namespace v3mac::unit_count {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
