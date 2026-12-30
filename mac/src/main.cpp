@@ -1,4 +1,5 @@
 #include "features.hpp"
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <mach-o/dyld.h>
@@ -72,7 +73,7 @@ void* reporter(void*) {
     for (;;) {
         sleep(10);
         for (const auto& f : features)
-            if (f.on) f.report();
+            if (f.on && (counters || f.opt_in)) f.report();
     }
 }
 
@@ -105,7 +106,7 @@ __attribute__((constructor)) void start() {
     log("active features=%s hooks=%zu", names.c_str(), hooks.size());
     for (const auto& f : features)
         if (f.on && f.start) f.start();
-    if (!counting() && !std::getenv("V3PERF_GFX_MEMORY") && !std::getenv("V3PERF_HEAP")) return;
+    if (!counters && std::none_of(std::begin(features), std::end(features), [](const Feature& f) { return f.on && f.opt_in; })) return;
     pthread_t thread;
     if (!pthread_create(&thread, nullptr, reporter, nullptr)) pthread_detach(thread);
 }

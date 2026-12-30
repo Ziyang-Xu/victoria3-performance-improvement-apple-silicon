@@ -49,7 +49,7 @@ std::size_t relocate(const std::uint32_t* code, std::uintptr_t pc, std::uint32_t
 
 void log(const char* format, ...) __attribute__((format(printf, 1, 2)));
 // Counters on paths shared by all workers cost more than the work saved, so they only run with
-// V3PERF_SHADOW, V3PERF_DIAG or V3PERF_SPLIT, and not while a call is being timed.
+// V3PERF_SHADOW or V3PERF_SPLIT, and not while a call is being timed.
 extern bool counters;
 extern thread_local bool timing;
 void decide_counting();

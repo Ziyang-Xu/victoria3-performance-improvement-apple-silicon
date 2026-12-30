@@ -63,6 +63,27 @@ inline std::int64_t rest(std::int64_t now, std::int64_t last, int interval) {
 // than half of the interval. The simulation always gets the other half.
 inline std::int64_t drawn_at(std::int64_t start, std::int64_t end, int interval) { return std::max(start, end - interval / 2); }
 
+// Milliseconds between two pictures while somebody plays: as many per second as the display shows, or the
+// game's own limit if that is lower. 0 draws after every pass, like the game. `wanted` replaces that limit.
+// Two milliseconds less, so that a picture which waits for the display does not miss its turn.
+inline int active_interval(const char* wanted, int limit, double hertz) {
+    if (wanted && *wanted) {
+        char* end = nullptr;
+        const long value = std::strtol(wanted, &end, 10);
+        if (!*end && value == 0) return 0;
+        if (!*end && value > 0) limit = static_cast<int>(std::min(value, 1000L));
+    }
+    double fps = hertz >= 1 ? hertz : 120;  // some displays do not tell
+    if (limit > 0) fps = std::min(fps, double(limit));
+    return std::clamp(static_cast<int>(1000 / fps) - 2, 1, kMaximum);
+}
+
+// The mouse tells how far it moved since the last pass of the main loop. Rotating the map needs the way since the last picture.
+struct Movement {
+    int x = 0, y = 0, wheel = 0;
+    Movement& operator+=(const Movement& m) { return x += m.x, y += m.y, wheel += m.wheel, *this; }
+};
+
 // How long the main thread sleeps instead of drawing. The end of a tick wakes it; between ticks it
 // looks again at once, because the game needs a moment to finish the tick's follow-up commands.
 inline std::int64_t nap(std::int64_t rest, bool inside_tick) { return std::min<std::int64_t>(rest, inside_tick ? 8 : 1); }

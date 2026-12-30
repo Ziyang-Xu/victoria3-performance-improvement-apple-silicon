@@ -21,8 +21,18 @@ std::atomic<bool> active;
 struct alignas(128) Side { std::atomic<std::uint64_t> calls, ns, stalls, stalled_ns, worst; };
 Side sides[2][2];  // main thread or another one; native or ours
 
+// The main thread usually waits for something longer than a few turns. Then it sleeps in between, and leaves its
+// core and its share of the power to the threads it waits for.
+constexpr std::uint64_t kInARow = 20'000, kPatience = 32;
+constexpr timespec kNap{0, 50'000};
+
 int give_way() {
-    thread_switch(MACH_PORT_NULL, SWITCH_OPTION_NONE, 0);
+    static std::uint64_t last = 0, turns = 0;  // main thread only
+    const bool main = pthread_main_np();
+    if (main) turns = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - last < kInARow ? turns + 1 : 0;
+    if (main && turns >= kPatience) nanosleep(&kNap, nullptr);
+    else thread_switch(MACH_PORT_NULL, SWITCH_OPTION_NONE, 0);
+    if (main) last = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     return 0;
 }
 

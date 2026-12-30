@@ -48,5 +48,12 @@ int main() {
 
     assert(drawn_at(100, 120, 50) == 100 && drawn_at(100, 125, 50) == 100 && drawn_at(100, 180, 50) == 155);
     assert(nap(50, true) == 8 && nap(3, true) == 3 && nap(50, false) == 1);
+    assert(active_interval(nullptr, 0, 60) == 14 && active_interval("", 30, 60) == 31 && active_interval(nullptr, 144, 60) == 14);
+    assert(active_interval(nullptr, 0, 0) == 6 && active_interval(nullptr, 0, 120) == 6 && active_interval(nullptr, 5, 60) == kMaximum);
+    assert(active_interval("0", 30, 60) == 0 && active_interval("60", 30, 60) == 14 && active_interval("20", 30, 60) == 48);
+    assert(active_interval("x", 30, 60) == 31 && active_interval("-5", 30, 60) == 31 && active_interval("99999", 0, 5000) == 1);
+    Movement m;
+    m += {3, -2, 1}, m += {-1, 5, 1};
+    assert(m.x == 2 && m.y == 3 && m.wheel == 2);
     std::puts("pace_test: ok");
 }

@@ -39,10 +39,16 @@ auto locked(Action action) {
     return result;
 }
 
+struct { std::uint64_t ended, count, gaps, inside; } between;  // simulation thread; nanoseconds
+
 void on_tick(void* state, int hours) {
+    const auto began = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    if (between.ended && began - between.ended < 1'000'000'000) between.gaps += began - between.ended, ++between.count;
     locked([&] { ticks.begin(state, read<std::int32_t>(state, 8), read<std::int32_t>(state, 0x60) == kFastest); return 0; });
     tick(state, hours);
     locked([&] { ticks.end(now()); return pthread_cond_signal(&tick_ended); });
+    between.ended = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    between.inside += between.ended - began;
 }
 
 void* poll(void*) {
@@ -96,6 +102,8 @@ void simulation_idle() { locked([] { ++rests; return pthread_cond_signal(&tick_e
 int frame_interval() { return idle_ms; }
 bool idle() { return idle_now.load(std::memory_order_relaxed); }
 
-void report() { log("pace polls=%llu idle=%llu", polls.load(), idle_polls.load()); }
+void report() {
+    log("pace polls=%llu idle=%llu ticks=%llu inside=%.3f s between=%.3f s", polls.load(), idle_polls.load(), between.count, double(between.inside) / 1e9, double(between.gaps) / 1e9);
+}
 
 } // namespace v3mac::pace
