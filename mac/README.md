@@ -2,7 +2,7 @@
 
 《维多利亚 3》Steam macOS 版 `1.15.3`（build 27028128，arm64）的原生移植。**没有复现 Windows 版的全部功能**，保证的是模拟结果与未打补丁的游戏一致。只在三种游戏上测试：无 Mod 的原版、只开 Victorian Century、Victorian Century 加 Morgenröte（连同两者的兼容补丁）。
 
-M4 MacBook Air 上，最高速、无人操作时与未打补丁的游戏交替对照：原版快 2.0 倍（1841 年）到 2.9 倍（1880 年），Victorian Century 1878 年快 11 倍（多数来自一次造船重排的长停顿），加 Morgenröte 快 1.7 倍（1836 年）到 2.6 倍（1874 年）。详见 [MEASUREMENTS.md](docs/MEASUREMENTS.md#整局对照2026-12-30)。
+M4 MacBook Air 上，最高速、无人操作时与未打补丁的游戏交替对照：原版快 2.0 倍（1841 年）到 2.9 倍（1880 年），Victorian Century 1878 年快 11 倍（多数来自一次造船重排的长停顿），加 Morgenröte 快 1.7 倍（1836 年）到 2.6 倍（1874 年）。详见 [MEASUREMENTS.md](docs/MEASUREMENTS.md#整局对照2026-12-30)。启动到主菜单快四分之一：无 Mod 12.7 秒降到 9.8 秒，VC 加 Morgenröte 16.9 秒降到 12.6 秒。
 
 - [FEASIBILITY.md](docs/FEASIBILITY.md)：可行性分析与风险
 - [PORTING.md](docs/PORTING.md)：与 Windows 版逐项对照、后续顺序
@@ -18,7 +18,7 @@ python3 mac/scripts/play.py --check   # 检查补丁与游戏版本
 python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
 ```
 
-不修改游戏文件，也不改存档格式。直接从 Steam 启动就是原版。Mod 组合沿用官方启动器上次选择的那一套，要更换请先在官方启动器里选好。日志在 `.local/play.log`，出现 `active features=…` 表示已生效。游戏更新后版本不符，启动器会拒绝启动；补丁自身也会再核对一次并停用。
+不修改游戏文件，也不改存档格式。直接从 Steam 启动就是原版。Mod 组合沿用官方启动器上次选择的那一套，要更换请先在官方启动器里选好。启动时读过的文件名单存在 `~/Library/Caches/v3perf/`，删掉也只是下次启动重新记录。日志在 `.local/play.log`，出现 `active features=…` 表示已生效。游戏更新后版本不符，启动器会拒绝启动；补丁自身也会再核对一次并停用。
 
 ## 功能
 
@@ -70,6 +70,8 @@ python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
 | `unit_number` | 新部队编号由排序查找改为线性查找 | 否，与原版逐项比对 |
 | `balance` | 每天各步骤分给多个线程时，把任务切小，上次耗时最长的先做，并交给快的核心。原版平均分配，常常全体等一个慢的 | 否，只改变先后和分工 |
 | `load_guard` | 修复原版的一处崩溃：载入画面的说明文字引用地图上的州，而此时地图尚未载入 | 否，只在没有游戏状态时返回“无此州” |
+| `read_ahead` | 记下这次启动读过哪些文件，下次启动时由后台线程按同样的顺序提前读进系统缓存，加载时不再逐个等磁盘。换了 Mod 或刚装好补丁时，第一次启动只记录，第二次起生效 | 否，只提前读取，不改变游戏读到的内容 |
+| `load_rest` | 启动和读档时主线程没有画面可做，却占满一个性能核反复查时间。改为没事就歇 0.2 毫秒 | 否 |
 | `sound_guard` | 声音设备没有运转时（例如熄屏后才启动游戏），地图上的音效停不下来，越积越多，几小时后占满一个核心。此时地图不再新建音效，设备一恢复就照常发声 | 否，只影响声音 |
 | `pace` | 1.5 秒无键鼠输入时，把 tick 内让渲染插队的间隔由 1 ms 放宽到 50 ms；有输入立即恢复 | 否，只改变出帧时机 |
 | `frame_pace` | 以最高速运行时给画面限帧：无操作约 20 帧/秒；有操作时取显示器刷新率和游戏设置里帧率上限的较低者。主循环照常运行，上一个 tick 一结束就发出下一个，不再等画面 | 否，只改变出帧时机 |
@@ -95,6 +97,7 @@ python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
 | `V3PERF_MAP_MS=0..1000` | 镜头静止时地图内容的更新间隔，`0` 关闭（烟、尘和火也随之恢复逐帧），默认 200 |
 | `V3PERF_PACE_ALWAYS=1` | 测速用：忽略键鼠输入 |
 | `V3PERF_SHADOW=N` | 每 N 次调用让原版同时计算并比对，日志中 `mismatched` 必须为 0。`V3PERF_SHADOW_ONLY=功能,功能` 只校验指定的功能，快得多 |
+| `V3PERF_FILES=文件` | `read_ahead` 的名单存到这里，不用默认位置。`bench.py` 按 Mod 组合各存一份，不会覆盖玩家自己的 |
 | `V3PERF_SPLIT=1` | 同一局里让原版与新代码轮流处理调用，分别计时（支持 `pop_set`、`dead_pop`、`migration_sort`、`migration_scan`、`migration_table`、`movement_predict`、`queue_valid`、`ship_usage`、`path_reach`、`supply_path`、`merge_order`、`route_memo`、`unit_supply`、`unit_count`、`naval`、`army_power`、`state_trades`、`substitution`、`pop_orders`、`votes`、`movement_support`、`hire_room`、`journal_find`、`script_checks`、`yield`，以及 `invest_parallel`、`order_memo`、`legitimacy`、`goods_pool`、`prestige_cost`、`pop_strength`、`sol_modifiers`、`unit_modifier`、`modifier_add`、`flag_strings`）；`db_access` 改为启动后测一次单次调用的耗时。`V3PERF_SPLIT=balance` 只轮换并行循环的分派方式，要同时设 `V3PERF_DIAG=1` 才会写进日志 |
 | `V3PERF_DIAG=1` | 启用 `diag`。只计时，不启用热路径计数，对耗时没有可测的影响 |
 | `V3PERF_TEST_PORTRAIT=10:人物,人物…` | 测试用：从第 10 个 tick 起，每个 tick 替界面发一条肖像命令，人物填存档 `character_manager` 里的编号 |

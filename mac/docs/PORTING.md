@@ -62,7 +62,7 @@
 | 修正器 | 4.9% | 1.4% |
 | 人口增长 | 3.0% | 2.5% |
 
-**Mac 版独有**：`unit_supply`、`unit_count`（部队单位去重）、`naval`（海军登陆）、`goods`（商品读取）、`db_access`（数据库读取）、`ship_usage`（顶栏造船用量）、`profession_cap`（职业人数上限）、`unit_number`（部队编号）、`dead_pop`（合并人口的除名）、`merge_order`（合并前的排序）、`order_memo`（建造效率、成本和旧订单的校验）、`map_pace`（镜头静止时的地图和烟尘）、`law_memo`（条约里的法律）、`journal_find`（日志查找）、`script_checks`（脚本条件的类型检查）、`votes`（选举计票）、`hire_room`（招工名额）、`movement_support`（政治运动的支持者）、`pop_orders`（州消费汇总）、`sound_guard`（停不下来的音效）、`gui_counts`（军队标记和舰船数）、`goods_pool`（商品表运算）、`prestige_cost`（特色商品比例）、`sol_modifiers`（生活水平加成）、`pop_strength`（政治力量）、`unit_modifier`（部队数值）、`flag_strings`（标记文字）、`legitimacy`（合法性）、`army_power`（批量调动的军队战力）、`migration_table`（移民目的地）、`balance`（按耗时和核心快慢分派）、`load_guard`（修复载入时的崩溃）。它们是在 Mac 上采样发现的热点。
+**Mac 版独有**：`unit_supply`、`unit_count`（部队单位去重）、`naval`（海军登陆）、`goods`（商品读取）、`db_access`（数据库读取）、`ship_usage`（顶栏造船用量）、`profession_cap`（职业人数上限）、`unit_number`（部队编号）、`dead_pop`（合并人口的除名）、`merge_order`（合并前的排序）、`order_memo`（建造效率、成本和旧订单的校验）、`map_pace`（镜头静止时的地图和烟尘）、`law_memo`（条约里的法律）、`journal_find`（日志查找）、`script_checks`（脚本条件的类型检查）、`votes`（选举计票）、`hire_room`（招工名额）、`movement_support`（政治运动的支持者）、`pop_orders`（州消费汇总）、`sound_guard`（停不下来的音效）、`gui_counts`（军队标记和舰船数）、`goods_pool`（商品表运算）、`prestige_cost`（特色商品比例）、`sol_modifiers`（生活水平加成）、`pop_strength`（政治力量）、`unit_modifier`（部队数值）、`flag_strings`（标记文字）、`legitimacy`（合法性）、`army_power`（批量调动的军队战力）、`migration_table`（移民目的地）、`balance`（按耗时和核心快慢分派）、`load_guard`（修复载入时的崩溃）、`read_ahead`（启动时提前读文件）、`load_rest`（加载时主线程不空转）。它们是在 Mac 上采样发现的热点。
 
 ## 画面与模拟的相互等待
 
@@ -257,6 +257,20 @@
 剩下的极限是单个最长的任务。VC 1878 的 `UpdateAI` 总耗时 1.05 秒，其中 0.95 秒就是每次最长的那个目标，再快只能拆开目标本身。
 
 **先看最长的一份，再看总量。** VC 加 Morgenröte 的 1874 年，一局 5.7 秒里并行循环占 2.94 秒，其中 1.66 秒是在等各循环最长的那一份。同样省 1% 的计算量，省在最长的一份里，整局受益几乎是全额；省在别处，要除以十个线程。`V3PERF_DIAG=1 V3PERF_SPLIT=balance` 的报告逐个循环列出总时间和最长一份的时间。选举计票只占全部计算的 1%，却让整局多等 2%，因为只有一个大国在算。
+
+## 启动
+
+启动到主菜单基本是一条串行的链（`CGameApplication::Init`）：读界面、模型、粒子、数据库，工作线程七成时间闲着。链上每读一个文件都要等磁盘。VC 加 Morgenröte 一次启动读约 4 万个文件、10 GB，串行线程自己读其中 4.1 GB，光等 `read` 就有 5.5–7 秒。大型 Mod 的事件图片都在这条链上同步载入。
+
+- **`read_ahead`**：每次启动记下文件的打开顺序，下次由 8 个线程提前读一遍，内容留在系统的文件缓存里，游戏随后读到的是内存。游戏的读取顺序和内容完全不变，名单过时也只是白读几个文件。
+- **只领先一段**。领先太多会把还没用到的内容挤出缓存，所以大文件最多领先 700 MB。256 KB 以下的文件另排一队，领先 3 GB：它们数量占四分之三，字节只占一成多，排在大贴图后面就轮不到，而每个小文件都要单独等一次磁盘。
+- **不要太早开始**。系统还在从同一块磁盘载入游戏程序本体时就开始读，进程起步反而晚 1 秒。以第一次打开 `common/defines` 为起点。
+- 声音库、音乐和影片只会读开头一小段，不提前读。
+- **`F_RDADVISE` 不如真读**。只向系统提示要读哪些文件，它会一次排进几 GB 的请求，反而更慢。
+- 记录文件用动态链接器的替换表（`__DATA,__interpose`）接管 `open`，不必逐个找游戏里的读文件函数；`fopen` 内部走的是 `open$NOCANCEL`，两个都要接。
+- **`load_rest`**：主循环（`CPdxApplication::Run`）在加载期间没有更新图可跑，只是反复查时间，占满一个性能核。无事可做时歇 0.2 毫秒，启动又快约一成，指令数少约三分之一。
+
+还没动的部分：模型初始化时编译和读取着色器（`GetRenderPassAndShadowEffectData`），`InitGraphicalMap` 的高度图缓存，读档时单线程的文本解析。
 
 ## 自动存档
 

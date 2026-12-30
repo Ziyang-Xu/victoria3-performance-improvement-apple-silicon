@@ -79,6 +79,16 @@ def usage(pid):
     return dict(cpu=(counter[0] + counter[1]) * 125 / 3 / 1e9, instructions=counter[29], cycles=counter[30])
 
 
+def machine_cpu():
+    """CPU seconds of all programs together since start-up; what is not the game's disturbed the run."""
+    system = ctypes.CDLL('/usr/lib/libSystem.dylib')
+    system.mach_host_self.restype = ctypes.c_uint32
+    ticks, count = (ctypes.c_uint32 * 4)(), ctypes.c_uint32(4)  # user, system, idle, nice
+    if system.host_statistics(system.mach_host_self(), 3, ticks, ctypes.byref(count)):  # HOST_CPU_LOAD_INFO
+        return None
+    return (ticks[0] + ticks[1] + ticks[3]) / os.sysconf('SC_CLK_TCK')
+
+
 def input_events():
     """Keyboard and mouse events since login. Moving the mouse over the game can show portraits, and
     the game then saves the appearance of these characters: such a run may end in a different save."""
@@ -187,6 +197,9 @@ def main():
         shutil.copyfile(o.dylib, folder / o.dylib.name)
         libraries.insert(0, str(folder / o.dylib.name))
         env['V3PERF_LOG'] = str(folder / 'v3perf.log')
+        # The list of files read at start-up depends on the mods, and must not replace the player's.
+        env.setdefault('V3PERF_FILES', str(LOCAL / f'startup/{hashlib.sha256("|".join(mods).encode()).hexdigest()[:12]}.txt'))
+        Path(env['V3PERF_FILES']).parent.mkdir(exist_ok=True)
     if libraries:
         env['DYLD_INSERT_LIBRARIES'] = ':'.join(libraries)
     args = [str(exe), f'-userdir={folder}', '-debug_mode', '-handsoff', f'-run_until={until}',
@@ -196,7 +209,7 @@ def main():
     game = subprocess.Popen(args, cwd=o.game / 'binaries', env=env, stdout=out, stderr=out)
     print(f'{folder} pid={game.pid} window {start:%Y-%m-%d}..{end:%Y-%m-%d} until {until}', flush=True)
     touched = input_events()
-    began, offset, ticks, used, swap, held = time.perf_counter(), 0, [], {}, {}, {}
+    began, offset, ticks, used, total, swap, held = time.perf_counter(), 0, [], {}, {}, {}, {}
     log, sampler, sampled = folder / 'logs/dedicated_server.log', None, False
     try:
         while game.poll() is None:
@@ -218,6 +231,7 @@ def main():
                             ticks.append((date, now))
                             if date in (start, end):
                                 used[date] = usage(game.pid)
+                                total[date] = machine_cpu()
                                 swap[date] = swapins()
                                 if date == end:
                                     held = memory(game.pid)
@@ -249,7 +263,8 @@ def main():
         steps = sorted(((b[1] - a[1], f'{a[0]:%Y-%m-%d %H}') for a, b in zip(window, window[1:])), reverse=True)
         spent = {k: used[end][k] - used[start][k] for k in used[end]}
         result.update(seconds=round(secs, 2), days_per_s=round(o.days / secs, 3),
-                      cpu_s=round(spent['cpu'], 1), instructions_g=round(spent['instructions'] / 1e9, 1),
+                      cpu_s=round(spent['cpu'], 1), other_cpu_s=round(total[end] - total[start] - spent['cpu'], 1),
+                      instructions_g=round(spent['instructions'] / 1e9, 1),
                       ghz=round(spent['cycles'] / spent['cpu'] / 1e9, 2),
                       swapped_in_mb=round((swap[end] - swap[start]) * os.sysconf('SC_PAGE_SIZE') / 1e6),
                       slowest_ticks=[(round(s, 2), d) for s, d in steps[:8]])

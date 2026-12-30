@@ -230,6 +230,17 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
 }
 
+namespace v3mac::read_ahead {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+void start();
+}
+
+namespace v3mac::load_rest {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
 namespace v3mac::sound_guard {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();

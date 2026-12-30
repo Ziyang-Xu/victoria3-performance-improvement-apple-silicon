@@ -69,6 +69,8 @@ Feature features[] = {
     {"save_zip", save_zip::collect, save_zip::report},
     {"balance", balance::collect, balance::report},
     {"load_guard", load_guard::collect, load_guard::report},
+    {"read_ahead", read_ahead::collect, read_ahead::report, read_ahead::start},
+    {"load_rest", load_rest::collect, load_rest::report},
     {"sound_guard", sound_guard::collect, sound_guard::report},
     {"pace", pace::collect, pace::report, pace::start},
     {"frame_pace", frame_pace::collect, frame_pace::report},  // these two need pace for its idle()

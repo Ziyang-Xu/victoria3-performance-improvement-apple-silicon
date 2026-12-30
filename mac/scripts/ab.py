@@ -6,7 +6,8 @@
 A configuration is NAME:ENV[+ENV...]. `native` runs without the library. The order is reversed in
 every other round. DYLIB=FILE among the settings uses another build. Compare wall times only between
 runs with a similar GHz. The clock is an average over all threads, so it also moves when a
-configuration changes how many threads spin: never scale by it.
+configuration changes how many threads spin: never scale by it. `others` is how many cores other
+programs kept busy meanwhile: leave out runs where it stands out.
 Scenes live in .local/scenes.json, for example
   {"apr": {"save": ".local/saves/apr1897.v3", "start": "1897.4.3", "days": 26,
            "until": "1897.5.2", "autosave": "monthly"}}
@@ -105,7 +106,7 @@ def main():
                       for name, _, env in (c.partition(':') for c in o.configurations)]
     results = {name: [] for name, _ in configurations}
     bad = False
-    print(f'{"":<12}{"wall":>8}{"cpu":>8}{"instr/G":>9}{"GHz":>6}{"worst":>8}{"swap-in":>9}  save')
+    print(f'{"":<12}{"wall":>8}{"cpu":>8}{"instr/G":>9}{"GHz":>6}{"worst":>8}{"swap-in":>9}{"others":>8}  save')
     for i in range(o.rounds):
         for name, env in configurations if i % 2 == 0 else configurations[::-1]:
             r = run(o.scene, scene, name, env, dylib, ['--sample', o.sample] if o.sample else [])
@@ -113,7 +114,7 @@ def main():
             bad |= r['save'] in ('DIFFERENT', 'missing') or r['mismatched'] > 0
             print(f'{name:<12}{r["seconds"]:>8.2f}{r["cpu_s"]:>8.1f}{r["instructions_g"]:>9.1f}{r["ghz"]:>6.2f}'
                   f'{r["slowest_ticks"][0][0]:>8.2f}'
-                  f'{r["swapped_in_mb"]:>7}MB  {r["save"]}'
+                  f'{r["swapped_in_mb"]:>7}MB{r["other_cpu_s"] / r["seconds"]:>7.1f}   {r["save"]}'
                   + (f'  {r["input_events"]} input events' if r['input_events'] else '')
                   + (f'  MISMATCHED {r["mismatched"]}' if r['mismatched'] else ''), flush=True)
     if o.rounds > 1:
