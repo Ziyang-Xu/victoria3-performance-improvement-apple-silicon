@@ -2,7 +2,7 @@
 
 《维多利亚 3》Steam macOS 版 `1.15.3`（build 27028128，arm64）的原生移植。**没有复现 Windows 版的全部功能**，保证的是模拟结果与未打补丁的游戏一致。只在三种游戏上测试：无 Mod 的原版、只开 Victorian Century、Victorian Century 加 Morgenröte（连同两者的兼容补丁）。
 
-M4 MacBook Air 上，最高速、无人操作时与未打补丁的游戏交替对照：原版快 2.0 倍（1841 年）到 2.9 倍（1880 年），Victorian Century 1878 年快 11 倍（多数来自一次造船重排的长停顿），加 Morgenröte 快 1.7 倍（1836 年）到 2.6 倍（1874 年）。详见 [MEASUREMENTS.md](docs/MEASUREMENTS.md#整局对照2026-12-30)。启动到主菜单快四分之一：无 Mod 12.7 秒降到 9.8 秒，VC 加 Morgenröte 16.9 秒降到 12.6 秒。
+M4 MacBook Air 上，最高速、无人操作时与未打补丁的游戏交替对照：原版快 2.7 倍（1841 年）到 3.4 倍（1880 年），Victorian Century 1878 年快 13.7 倍（多数来自一次造船重排的长停顿，不算它是 7.6 倍），加 Morgenröte 快 2.7 倍（1836 年）到 3.5 倍（1874 年）。加 Morgenröte 的几局里，未打补丁的游戏因机身更热而降频；机身凉时约为 1.9 倍到 2.7 倍。详见 [MEASUREMENTS.md](docs/MEASUREMENTS.md#整局对照2026-12-30)。启动到主菜单快四分之一：无 Mod 12.7 秒降到 9.8 秒，VC 加 Morgenröte 16.9 秒降到 12.6 秒。
 
 - [FEASIBILITY.md](docs/FEASIBILITY.md)：可行性分析与风险
 - [PORTING.md](docs/PORTING.md)：与 Windows 版逐项对照、后续顺序
