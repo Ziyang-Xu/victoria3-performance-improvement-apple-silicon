@@ -45,6 +45,20 @@ void compare(const std::vector<std::int32_t>& used, std::size_t spare = 0) {
             std::fprintf(stderr, "FAIL size=%zu native=%d ours=%d allocated=%d\n", used.size(), expected, ours, allocated);
 }
 
+// A group of units: each gets a number, which is in use for the next one. The search object is used again.
+void compare_group(std::vector<std::int32_t> used, int units) {
+    static Search search;
+    search.restart(used.size() + static_cast<std::size_t>(units));
+    for (auto v : used) search.add(v);
+    for (int i = 0; i < units; ++i) {
+        const auto expected = native(used), ours = search.result();
+        ++checks;
+        if (ours != expected && ++failures <= 20) std::fprintf(stderr, "FAIL group size=%zu unit=%d native=%d ours=%d\n", used.size(), i, expected, ours);
+        search.add(ours);
+        used.push_back(expected);
+    }
+}
+
 } // namespace
 
 int main() {
@@ -67,6 +81,7 @@ int main() {
         const int low = i % 2 ? -6 : 0;
         for (auto& v : used) v = below(50) ? low + below(static_cast<std::uint32_t>(used.size() + 8)) : static_cast<std::int32_t>(random());
         compare(used, static_cast<std::size_t>(below(3)));
+        if (i % 16 == 0) compare_group(used, 1 + below(30));
     }
     // Dense numbering with a few holes, around the inline bitmap limit and far beyond it.
     for (int size : {63, 64, 65, 127, 128, 1000, 8188, 8189, 8190, 8191, 8192, 8193, 20000}) {
@@ -81,6 +96,7 @@ int main() {
                 used[static_cast<std::size_t>(below(static_cast<std::uint32_t>(size)))] =
                     round % 4 == 0 ? 0 : round % 4 == 1 ? -below(3) : round % 4 == 2 ? size + below(5) : 1 + below(static_cast<std::uint32_t>(size));
             compare(used, static_cast<std::size_t>(below(2)));
+            if (round < 8) compare_group(used, 4);
         }
     }
     std::printf("unit_number_test: %ld checks, %ld failures\n", checks, failures);
