@@ -1,7 +1,8 @@
 #pragma once
 #include "fixed.hpp"
 #include "read.hpp"
-#include <cmath>
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 
 // The game's map from a modifier type to its value: open addressing, where every slot stores its
@@ -33,7 +34,7 @@ struct ModifierTable {
     }
 };
 
-// The same map, to be changed. Slots end up exactly where the game would put them.
+// The same map, to be changed.
 struct ModifierSlot {
     std::uint32_t hash;
     std::uint8_t distance;
@@ -94,32 +95,43 @@ struct ModifierMap {
 };
 static_assert(sizeof(ModifierMap) == 0x20);
 
+// How large a table for so many entries is, as a power of two: at most seven eighths full.
+inline int power_for(std::int32_t entries) {
+    const auto room = static_cast<std::uint32_t>(entries) + (static_cast<std::uint32_t>(entries) + 6) / 7;
+    return room <= 8 ? 3 : 32 - __builtin_clz(room - 1);
+}
+
 // Adds factor times every entry of `from` whose type has one of the wanted categories, and returns
 // how many there were. The game grows the table: grow(to, power of two) and
 // emplace(to, key, value, factor, applied), which returns the slot of the new entry.
+//
+// The game makes room for every entry of `from`, wanted or not, and tables never shrink: characters
+// end up with 1024 slots for 16 entries, and clearing or reading them means walking through 24 KB.
+// Here only wanted entries count. That changes the order of the slots, but nothing in the game depends
+// on it: whatever cares about the order sorts the entries first (ForEachSortedEntryConst).
 template<class Grow, class Emplace>
 std::int32_t add_modifiers(ModifierMap& to, const ModifierMap& from, std::int64_t factor, std::uint64_t wanted, const std::uint64_t* categories,
                            std::int32_t types, Grow&& grow, Emplace&& emplace) {
-    std::int32_t applied = 0;
-    if (from.count < 1) return 0;
-    const auto room = static_cast<std::int32_t>(std::fma(static_cast<float>(static_cast<std::uint32_t>(from.count)), std::fmax(1.0f / to.load, 1.9f), 1.0f));
-    const int power = room < 2 ? 3 : std::max(32 - __builtin_clz(static_cast<std::uint32_t>(room - 1)), 3);
-    if (1 << power > to.mask + 1) grow(to, power);
-
-    constexpr int kBatch = 32;
-    int used[kBatch];
-    const int size = from.mask + 1 + from.longest;
-    std::int32_t left = from.count;
-    for (int begin = 0; begin < size && left > 0; begin += kBatch) {
-        int n = 0;
-        for (int i = begin, end = std::min(begin + kBatch, size); i < end; ++i) {
-            used[n] = i;
-            n += from.slots[i].distance != 0;
+    constexpr std::ptrdiff_t kBatch = 256;
+    const ModifierSlot* used[kBatch];
+    std::int32_t applied = 0, left = from.count;
+    const auto *at = from.slots, *const end = at + from.mask + 1 + from.longest;
+    while (left > 0 && at < end) {
+        int n = 0, chosen = 0;
+        for (const auto* const stop = at + std::min(kBatch, end - at); at < stop; ++at) {  // about half the slots are empty: no branches
+            used[n] = at;
+            n += at->distance != 0;
         }
         left -= n;
         for (int i = 0; i < n; ++i) {
-            const auto& entry = from.slots[used[i]];
-            if (entry.type >= types || !(categories[entry.type] & wanted)) continue;
+            const auto type = used[i]->type;
+            used[chosen] = used[i];
+            chosen += type < types && (categories[type] & wanted) != 0;
+        }
+        if (!chosen) continue;
+        if (const int power = power_for(to.count + chosen); 1 << power > to.mask + 1) grow(to, power);
+        for (int i = 0; i < chosen; ++i) {
+            const auto& entry = *used[i];
             const auto by = factor == fixed::kOne ? entry.value : fixed::mul(factor, entry.value);
             const ModifierKey key(entry.type);
             auto* slot = to.slots + (static_cast<std::int32_t>(key.hash) & to.mask);

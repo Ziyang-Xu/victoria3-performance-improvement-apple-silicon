@@ -1,5 +1,5 @@
 // The merge of two modifier tables against the steps of the game, written out one by one, and
-// against a plain map. The tables must agree slot by slot.
+// against a plain map. The tables must hold the same entries, each where a search finds it.
 #include "../src/modifier_table.hpp"
 #include <cstdio>
 #include <cstdlib>
@@ -87,19 +87,31 @@ ModifierMap copy_of(const ModifierMap& m) {
     return c;
 }
 bool same(const ModifierMap& a, const ModifierMap& b) {
-    if (a.count != b.count || a.mask != b.mask) return false;
-    for (std::size_t i = 0; i + 1 < slots_of(a); ++i) {
-        const auto &x = a.slots[i], &y = b.slots[i];
-        if (x.distance != y.distance || (x.distance && (x.hash != y.hash || x.type != y.type || x.value != y.value))) return false;
+    int found = 0;
+    for (std::size_t i = 0; i + 1 < slots_of(a); ++i)
+        if (const auto& x = a.slots[i]; x.distance) found += x.value && ModifierTable::at(&b)[ModifierKey(x.type)] == x.value;
+    return a.count == b.count && found == a.count;
+}
+// Every entry is as far from home as its slot says, and none could have gone earlier.
+bool sound(const ModifierMap& m) {
+    int count = 0;
+    const auto n = slots_of(m) - 1;
+    for (std::size_t i = 0; i < n; ++i) {
+        const auto& x = m.slots[i];
+        if (!x.distance) continue;
+        ++count;
+        const auto home = x.hash & static_cast<std::uint32_t>(m.mask);
+        if (x.hash != ModifierKey(x.type).hash || home + x.distance - 1 != i || x.distance > m.longest) return false;
+        if (x.distance > 1 && m.slots[i - 1].distance + 1 < x.distance) return false;
     }
-    return true;
+    return count == m.count && m.slots[n].distance == 1;
 }
 } // namespace
 
 int main() {
     std::mt19937_64 random(3);
     const auto pick = [&](int n) { return static_cast<int>(random() % static_cast<unsigned>(n)); };
-    std::uint64_t checks = 0, failures = 0, entries = 0, emplaced = 0, moved = 0;
+    std::uint64_t checks = 0, failures = 0, entries = 0, emplaced = 0, moved = 0, smaller = 0;
     for (int round = 0; round < 60000; ++round) {
         const int types = 1 + pick(1200);
         std::vector<std::uint64_t> categories(static_cast<std::size_t>(types));
@@ -147,6 +159,7 @@ int main() {
             if (!s->value) game_erase(reference, s);
             if (!(expected[e.type] += by)) expected.erase(e.type);
         }
+        const auto before = to;
         const auto result = add_modifiers(to, from, factor, wanted, categories.data(), types, game_grow,
                                           [&](ModifierMap& m, const ModifierKey& key, std::int64_t value, std::int64_t by, std::int32_t& done) {
                                               bool is_new;
@@ -155,7 +168,10 @@ int main() {
                                           });
         ++checks;
         entries += static_cast<std::uint64_t>(applied);
-        if (result != applied || !same(to, reference) || static_cast<std::size_t>(to.count) != expected.size()) ++failures;
+        smaller += to.mask < reference.mask;
+        // Twice the size only if a search got too long.
+        if (to.mask > before.mask && to.mask >= 2 << power_for(before.count + applied)) ++failures;
+        if (result != applied || !same(to, reference) || !sound(to) || static_cast<std::size_t>(to.count) != expected.size()) ++failures;
         for (const auto& [type, value] : expected)
             if (ModifierTable::at(&to)[ModifierKey(static_cast<std::uint16_t>(type))] != value) ++failures;
         for (std::size_t i = 0; i + 1 < slots_of(to); ++i) moved += to.slots[i].distance > 1;
@@ -164,8 +180,8 @@ int main() {
         for (std::size_t i = 0; i + 1 < slots_of(to); ++i) failures += to.slots[i].distance != 0;
         std::free(to.slots), std::free(from.slots), std::free(reference.slots);
     }
-    std::printf("modifier_table_test: %llu checks, %llu entries, %llu away from home, %llu grown by the game, %llu failures\n",
+    std::printf("modifier_table_test: %llu checks, %llu entries, %llu away from home, %llu grown by the game, %llu smaller, %llu failures\n",
                 static_cast<unsigned long long>(checks), static_cast<unsigned long long>(entries), static_cast<unsigned long long>(moved),
-                static_cast<unsigned long long>(emplaced), static_cast<unsigned long long>(failures));
-    return failures || !emplaced || !moved;
+                static_cast<unsigned long long>(emplaced), static_cast<unsigned long long>(smaller), static_cast<unsigned long long>(failures));
+    return failures || !emplaced || !moved || !smaller;
 }

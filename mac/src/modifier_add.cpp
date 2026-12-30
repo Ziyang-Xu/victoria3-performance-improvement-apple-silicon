@@ -52,13 +52,14 @@ struct Allocator {
 };
 
 std::size_t size_of(const ModifierMap& map) { return static_cast<std::size_t>(map.mask) + 2 + map.longest; }
+// The same entries; which slots they are in may differ.
 bool same(const ModifierMap& a, const ModifierMap& b) {
-    if (a.count != b.count || a.mask != b.mask || a.longest != b.longest) return false;
-    for (std::size_t i = 0; i < size_of(a); ++i) {
-        const auto &x = a.slots[i], &y = b.slots[i];
-        if (x.distance != y.distance || (x.distance && i + 1 < size_of(a) && (x.hash != y.hash || x.type != y.type || x.value != y.value))) return false;
-    }
-    return true;
+    if (a.count != b.count) return false;
+    const auto in_b = ModifierTable::at(&b);
+    std::int32_t found = 0;
+    for (std::size_t i = 0; i + 1 < size_of(a); ++i)
+        if (const auto& slot = a.slots[i]; slot.distance) found += slot.value && in_b[ModifierKey(slot.type)] == slot.value;
+    return found == a.count;
 }
 
 std::int32_t on_add(ModifierMap& to, std::uint64_t wanted, const ModifierMap& from, std::int64_t factor) {
