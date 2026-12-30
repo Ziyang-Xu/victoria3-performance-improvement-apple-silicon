@@ -1,11 +1,14 @@
 #include "features.hpp"
 #include "pop_set.hpp"
+#include "pops.hpp"
 #include "read.hpp"
 #include "runtime.hpp"
 #include "split.hpp"
+#include <algorithm>
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
 
 namespace v3mac::pop_set {
 namespace {
@@ -105,6 +108,94 @@ std::uint64_t on_add_member(std::uint8_t* self, const void* pop) {
     return result;
 }
 
+// A pop that dies or changes hands leaves all political movements and interest groups. The game tries to
+// take it out of each one in the country, though it is in a few at most. For movements the pop knows
+// which: it keeps a table of them. For groups it does not: now and then a pop none of whose people
+// support a group any longer is still a member. So all of those are asked, with their tables fetched ahead.
+struct SupportEntry {
+    std::int32_t unused;
+    std::uint8_t distance;  // 0: empty
+    std::uint32_t movement;
+    std::int64_t people;
+};
+static_assert(sizeof(SupportEntry) == 0x18 && offsetof(SupportEntry, movement) == 8);
+struct SupportTable {
+    SupportEntry* entries;
+    std::int32_t used, mask;
+};
+using Clear = void (*)(void* pop);
+using Lookup = const void* (*)(const void* ref);
+using Groups = const void* (*)(const void* country);
+void *clear_at, *clear_all_at, *groups_at, *access_movement_at, *lookup_state_at, *lookup_country_at;
+Clear native_clear, native_clear_all;
+std::atomic<std::uint64_t> clears, clears_checked, clears_mismatched;
+Split split_clear, split_clear_all;
+
+const void* country_of(const void* pop) {
+    const auto* const state = reinterpret_cast<Lookup>(lookup_state_at)(static_cast<const std::uint8_t*>(pop) + 0x40);
+    const auto country = read<std::uint32_t>(state, 0xe68);
+    return reinterpret_cast<Lookup>(lookup_country_at)(&country);
+}
+
+bool clear(void* pop, bool check) {
+    const auto id = pops::id(pop);
+    const auto columns = pops::Columns::current();
+    if (id == 0xffffffff || !columns.has(id)) return false;
+    auto& table = *reinterpret_cast<SupportTable*>(const_cast<std::uint8_t*>(columns.cell(0x90, 0x20, id)));
+    if (!table.used && !check) return true;
+    std::uint32_t joined[32];
+    std::int32_t count = 0;
+    if (table.used > 32) return false;
+    for (const auto* entry = table.entries; count < table.used; ++entry)
+        if (entry->distance) joined[count++] = entry->movement;
+    const auto* const country = country_of(pop);
+    const auto* const movements = read<const std::uint32_t*>(country, 0x3f8);
+    for (std::int32_t i = 0; i < read<std::int32_t>(country, 0x404); ++i) {
+        const auto ref = movements[i];
+        const bool in = std::find(joined, joined + count, ref) != joined + count;
+        if (!in && !check) continue;
+        auto* const self = static_cast<std::uint8_t*>(const_cast<void*>(reinterpret_cast<Lookup>(access_movement_at)(&ref)));
+        if (in) remove_supporter(self, pop);
+        else if (find(view(movement, self), id) && clears_mismatched.fetch_add(1, std::memory_order_relaxed) < 20) log("pop_set MISMATCH: pop %u is in movement %u unknown to it", id, ref);
+    }
+    for (auto* entry = table.entries; table.used > 0; ++entry)
+        if (entry->distance) entry->distance = 0, --table.used;
+    return true;
+}
+
+bool leave_groups(const void* pop) {
+    const auto id = pops::id(pop);
+    const auto columns = pops::Columns::current();
+    if (id == 0xffffffff || !columns.has(id)) return false;
+    const auto* const list = reinterpret_cast<Groups>(groups_at)(country_of(pop));
+    auto* const* const groups = read<std::uint8_t* const*>(list, 0);
+    const auto count = read<std::int32_t>(list, 0xc);
+    const auto home = hash(id);
+    for (std::int32_t i = 0; i < count; ++i) {
+        const Set set = view(group, groups[i]);
+        __builtin_prefetch(set.buckets + static_cast<std::int32_t>(home & static_cast<std::uint32_t>(set.mask)));
+    }
+    for (std::int32_t i = 0; i < count; ++i) remove_member(groups[i], pop);
+    if (const auto kinds = read<std::int32_t>(columns.cell(0x78, 0x68, id), 0xc); kinds > 0)
+        std::memset(const_cast<std::int64_t*>(columns.supporters(id)), 0, static_cast<std::size_t>(kinds) * sizeof(std::int64_t));
+    return true;
+}
+
+void on_clear_all(void* pop) {
+    if (multiplayer()) return native_clear_all(pop);
+    const auto ours = [&] { if (leave_groups(pop)) reinterpret_cast<Clear>(clear_at)(pop); else native_clear_all(pop); };
+    if (Split::on()) return split_clear_all.run(1, [&] { native_clear_all(pop); }, ours);
+    ours();
+}
+
+void on_clear(void* pop) {
+    if (multiplayer()) return native_clear(pop);
+    if (Split::on()) return split_clear.run(1, [&] { native_clear(pop); }, [&] { if (!clear(pop, false)) native_clear(pop); });
+    const bool check = shadow && ++turn % shadow == 0;
+    if (counting()) clears.fetch_add(1, std::memory_order_relaxed), clears_checked.fetch_add(check, std::memory_order_relaxed);
+    if (!clear(pop, check)) native_clear(pop);
+}
+
 } // namespace
 
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
@@ -120,6 +211,14 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
     symbols.push_back({"__ZN14CInterestGroup15TryAddMemberPopEPK4CPop", &add_member_at});
     hooks.push_back({&add_supporter_at, reinterpret_cast<void*>(on_add_supporter), reinterpret_cast<void**>(&add_supporter)});
     hooks.push_back({&add_member_at, reinterpret_cast<void*>(on_add_member), reinterpret_cast<void**>(&add_member)});
+    symbols.push_back({"__ZN4CPop20ClearAllMovementDataEv", &clear_at});
+    symbols.push_back({"__ZNK7TPdxRefI18CPoliticalMovementE6AccessEv", &access_movement_at});
+    symbols.push_back({"__ZNK7TPdxRefI6CStateE6LookupEv", &lookup_state_at});
+    symbols.push_back({"__ZNK7TPdxRefI8CCountryE6LookupEv", &lookup_country_at});
+    symbols.push_back({"__ZN4CPop36ClearAllInterestGroupAndMovementDataEv", &clear_all_at});
+    symbols.push_back({"__ZNK8CCountry20GetAllInterestGroupsEv", &groups_at});
+    hooks.push_back({&clear_all_at, reinterpret_cast<void*>(on_clear_all), reinterpret_cast<void**>(&native_clear_all)});
+    hooks.push_back({&clear_at, reinterpret_cast<void*>(on_clear), reinterpret_cast<void**>(&native_clear)});
     hooks.push_back({&movement.target, reinterpret_cast<void*>(remove_supporter), reinterpret_cast<void**>(&movement.native)});
     hooks.push_back({&group.target, reinterpret_cast<void*>(remove_member), reinterpret_cast<void**>(&group.native)});
 }
@@ -130,6 +229,9 @@ void report() {
             k->scanned.load(), k->checked.load(), k->mismatched.load());
         k->split.report(k->name);
     }
+    log("pop_set clears=%llu checked=%llu mismatched=%llu", clears.load(), clears_checked.load(), clears_mismatched.load());
+    split_clear.report("clear movements");
+    split_clear_all.report("clear all");
 }
 
 } // namespace v3mac::pop_set

@@ -1,11 +1,13 @@
 #include "dead_pop.hpp"
 #include "features.hpp"
 #include "runtime.hpp"
+#include "split.hpp"
 #include <atomic>
 #include <cstdlib>
 
 // A pop that merged into another is taken out of the lists of its country and its culture. The game
-// looks for it there one pointer at a time, and a large country has tens of thousands of pops.
+// looks for it there one pointer at a time, and a large country has tens of thousands of pops. Here its
+// place is remembered. Cultures have shorter lists that keep their order; those are searched.
 // Only the two search loops inside CPopManager::AddDeadObject are replaced; the rest stays as it is.
 using namespace v3mac;
 
@@ -13,20 +15,23 @@ namespace {
 
 std::uint64_t shadow = 0;
 std::atomic<std::uint64_t> searches, looked, checked, mismatched;
+Split split;
+dead_pop::Spots spots;
 
 void* country_loop;  // links of the patch, unused: the loops are never entered again
 void* culture_loop;
 
-} // namespace
-
-extern "C" {
-__attribute__((used)) const void *v3perf_country_found, *v3perf_country_missing, *v3perf_culture_found, *v3perf_culture_missing;
-
-__attribute__((used)) const std::uint64_t* v3perf_find_pop(const std::uint64_t* list, std::uint64_t count, std::uint64_t pop) {
-    const auto* found = dead_pop::find(list, count, pop);
+const std::uint64_t* find_in(bool country, const std::uint64_t* list, std::uint64_t count, std::uint64_t pop) {
+    std::uint64_t entries = count;
+    if (country && Split::on()) {
+        const std::uint64_t *plain, *found;
+        split.both(count, [&] { plain = dead_pop::find(list, count, pop); }, [&] { found = spots.find(list, count, pop, entries); });
+        return found == plain ? found : plain;
+    }
+    const auto* found = country ? spots.find(list, count, pop, entries) : dead_pop::find(list, count, pop);
     if (counting()) {
         const auto turn = searches.fetch_add(1, std::memory_order_relaxed);
-        looked.fetch_add(found ? static_cast<std::uint64_t>(found - list) + 1 : count, std::memory_order_relaxed);
+        looked.fetch_add(entries, std::memory_order_relaxed);
         if (shadow && turn % shadow == 0) {
             const std::uint64_t* expected = nullptr;
             for (std::uint64_t i = 0; i < count && !expected; ++i)
@@ -36,6 +41,18 @@ __attribute__((used)) const std::uint64_t* v3perf_find_pop(const std::uint64_t* 
         }
     }
     return found;
+}
+
+} // namespace
+
+extern "C" {
+__attribute__((used)) const void *v3perf_country_found, *v3perf_country_missing, *v3perf_culture_found, *v3perf_culture_missing;
+
+__attribute__((used)) const std::uint64_t* v3perf_find_in_country(const std::uint64_t* list, std::uint64_t count, std::uint64_t pop) {
+    return find_in(true, list, count, pop);
+}
+__attribute__((used)) const std::uint64_t* v3perf_find_in_culture(const std::uint64_t* list, std::uint64_t count, std::uint64_t pop) {
+    return find_in(false, list, count, pop);
 }
 
 void v3perf_country_scan();
@@ -54,7 +71,7 @@ _v3perf_country_scan:
   mov x0, x10
   mov x1, x9
   mov x2, x19
-  bl _v3perf_find_pop
+  bl _v3perf_find_in_country
   mov x11, x0
   ldp x8, x9, [sp]
   ldr x10, [sp, #16]
@@ -74,7 +91,7 @@ _v3perf_culture_scan:
   ldr x0, [x20]
   mov w1, w8
   mov x2, x19
-  bl _v3perf_find_pop
+  bl _v3perf_find_in_culture
   ldr x8, [sp]
   add sp, sp, #16
   cbz x0, 2f
@@ -106,6 +123,7 @@ void collect(std::vector<Symbol>&, std::vector<Hook>& hooks) {
 
 void report() {
     log("dead_pop searches=%llu entries=%llu checked=%llu mismatched=%llu", searches.load(), looked.load(), checked.load(), mismatched.load());
+    split.report("dead_pop");
 }
 
 } // namespace v3mac::dead_pop
