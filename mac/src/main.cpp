@@ -39,6 +39,7 @@ Feature features[] = {
     {"pop_set", pop_set::collect, pop_set::report},
     {"dead_pop", dead_pop::collect, dead_pop::report},
     {"migration_sort", migration_sort::collect, migration_sort::report},
+    {"migration_table", migration_table::collect, migration_table::report},  // migration_scan hooks the same function and must run first
     {"migration_scan", migration_scan::collect, migration_scan::report},
     {"movement_predict", movement_predict::collect, movement_predict::report},
     {"queue_valid", queue_valid::collect, queue_valid::report},
@@ -51,11 +52,13 @@ Feature features[] = {
     {"modifier_add", modifier_add::collect, modifier_add::report},
     {"flag_strings", flag_strings::collect, flag_strings::report},
     {"naval", naval::collect, naval::report},
+    {"army_power", army_power::collect, army_power::report},
     {"unit_count", unit_count::collect, unit_count::report},
     {"state_trades", state_trades::collect, state_trades::report},
     {"substitution", substitution::collect, substitution::report},
     {"token_write", token_write::collect, token_write::report},
     {"save_zip", save_zip::collect, save_zip::report},
+    {"load_guard", load_guard::collect, load_guard::report},
     {"pace", pace::collect, pace::report, pace::start},
     {"frame_pace", frame_pace::collect, frame_pace::report},  // these two need pace for its idle()
     {"gui_pace", gui_pace::collect, gui_pace::report},
