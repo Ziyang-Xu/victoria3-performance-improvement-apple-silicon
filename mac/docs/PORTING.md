@@ -1,6 +1,6 @@
 # 移植进度：与 Windows 版逐项对照
 
-对照对象是上游 `v0.5.3`（清单见 [ARCHITECTURE.md](../../docs/ARCHITECTURE.md) 第 2 节）。**Mac 版没有复现全部功能。** 它保证的是模拟结果与未打补丁的游戏一致，不是功能与 Windows 版相同。
+对照对象是上游 `v0.5.4`（清单见 [ARCHITECTURE.md](../../docs/ARCHITECTURE.md) 第 2 节）。**Mac 版没有复现全部功能。** 它保证的是模拟结果与未打补丁的游戏一致，不是功能与 Windows 版相同。
 
 **范围**：只针对无 Mod 的原版、只开 Victorian Century，以及 Victorian Century 加 Morgenröte（连同两者的兼容补丁）的游戏，其他 Mod 组合不测试。联机功能不移植，联机时补丁自动走原版。
 
@@ -44,6 +44,8 @@
 | `V3Memory.dll` | 不做 | 同样的 mimalloc 选项在 Mac 上不省内存，见下文“内存” |
 | v0.5.2 的临时内存项（地图边界、城市地图段复用、寻路和建造估价的暂存、模型缓冲共享） | 不做 | 只降低 Windows 上的提交峰值，上游未确认提速。Mac 上多占 1 GB 冷内存也测不出变慢，见下文“内存” |
 | v0.5.3 的着色器反射、字体映射、纹理去重 | 不做 | 针对 DirectX 11 和 Windows 的提交内存，上游实测速度持平 |
+| v0.5.4 的 `formation_astar_fast`、`navy_ai_prep_fast` | 不做 | 走不通的行军路线由 `path_reach` 提前返回，其余由 `route_memo` 记住。VC 1878 里剩下的行军寻路占 0.5%，整个海军 AI 准备占 0.7% |
+| v0.5.4 的纹理上传限速、自动更新、Steam 一键启动、联机同步修复 | 不做 | 针对 Windows 的低内存模式、安装方式和联机 |
 | `building_eval_fast` | 不做 | 建筑估价时少做两次原子加减。上游 60 天约 99 万次调用，按每次原子加减 20 纳秒估算，总共只省约 0.04 秒 |
 | `load_crash_guard` | 已覆盖 | 与 `load_guard` 修的是同一处空指针 |
 | 投资计时诊断（PR #16） | 不做 | Windows 诊断工具，Mac 用 `sample` 和 `V3PERF_SPLIT` |
