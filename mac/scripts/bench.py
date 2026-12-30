@@ -200,6 +200,8 @@ def main():
         # The list of files read at start-up depends on the mods, and must not replace the player's.
         env.setdefault('V3PERF_FILES', str(LOCAL / f'startup/{hashlib.sha256("|".join(mods).encode()).hexdigest()[:12]}.txt'))
         Path(env['V3PERF_FILES']).parent.mkdir(exist_ok=True)
+    if extra := os.environ.get('BENCH_LIBRARY'):  # such as the sampler
+        libraries.append(str(Path(extra).resolve(strict=True)))
     if libraries:
         env['DYLD_INSERT_LIBRARIES'] = ':'.join(libraries)
     args = [str(exe), f'-userdir={folder}', '-debug_mode', '-handsoff', f'-run_until={until}',
