@@ -46,10 +46,12 @@ struct Verdict {
     bool valid = false, begun = false, progressing = false;
     bool operator==(const Verdict&) const = default;
 };
-constexpr std::size_t kSeen = 4096, kPrices = 64, kVerdicts = 32768, kRegions = 1024;  // direct mapped; a collision only calculates again
+constexpr std::size_t kSeen = 4096, kPrices = 64, kVerdicts = 32768;  // direct mapped; a collision only calculates again
 struct Memo {
     std::uint64_t round = 0;  // of modifiers and prices
     std::uint64_t term = 0;   // of answers about orders, which a sale changes only in the same region
+    std::uint64_t efficiencies = 0;  // calculated so far
+    std::uint32_t task = 0;
     Seen seen[kSeen];
     Price prices[kPrices];
     Verdict asked[kVerdicts];
@@ -93,6 +95,7 @@ void on_efficiency(void* country, const void* state) {
     auto& seen = memo.seen[mix(country, state) % kSeen];
     if (seen.round != memo.round || seen.country != country || seen.state != state) {
         add(efficiency_misses);
+        ++memo.efficiencies;
         native_efficiency(country, state);
         seen = {memo.round, country, state};
         return;
@@ -125,7 +128,7 @@ std::int64_t on_cost(const void* country, std::int64_t points, std::int64_t used
     return cost;
 }
 
-std::uint64_t& change_in(const void* state) { return memo.changed[mix(read<const void*>(state, 0xea0), nullptr) % kRegions]; }
+std::uint64_t& change_in(const void* state) { return memo.changed[order_memo::region_of(state)]; }
 
 std::uint32_t on_validate(const void* order, int valid_levels, int limit, void* errors) {
     if (!open || errors) return native_validate(order, valid_levels, limit, errors);
@@ -184,7 +187,7 @@ void* on_create(void* manager, void* state, const void* type) {
 void on_task(void* self, std::uint64_t range) {
     if (open) return native_task(self, range);
     add(tasks);
-    ++memo.round, ++memo.term;
+    ++memo.round, ++memo.term, ++memo.task;
     open = true;
     running.store(true, std::memory_order_release);
     native_task(self, range);
@@ -196,7 +199,12 @@ void on_task(void* self, std::uint64_t range) {
 
 std::uint64_t round() { return running.load(std::memory_order_acquire) ? memo.term : 0; }
 std::uint64_t values() { return running.load(std::memory_order_acquire) ? memo.round : 0; }
+std::size_t region_of(const void* state) { return mix(read<const void*>(state, 0xea0), nullptr) % kRegions; }
+std::uint64_t changes_in(std::size_t region) { return memo.changed[region]; }
 std::uint64_t change_near(const void* state) { return change_in(state); }
+bool here() { return open; }
+std::uint32_t task() { return memo.task; }
+std::uint64_t efficiencies() { return memo.round + memo.efficiencies; }
 
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
     if (const char* text = std::getenv("V3PERF_SHADOW")) shadow = std::strtoull(text, nullptr, 10);

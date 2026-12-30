@@ -106,6 +106,19 @@ void report();
 std::uint64_t round();
 std::uint64_t change_near(const void* state);
 std::uint64_t values();  // the same for modifiers, prices and buildings: changes when a building is added or sold
+// The following are only for the thread that does the placing.
+bool here();           // whether this is that thread, and it is at it
+std::uint32_t task();  // a number for this time, never 0
+std::uint64_t efficiencies();  // changes when a country works out anew how efficiently it builds
+constexpr std::size_t kRegions = 1024;
+std::size_t region_of(const void* state);  // below kRegions; different regions may share a number
+std::uint64_t changes_in(std::size_t region);
+}
+
+namespace v3mac::after_order {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+bool few();  // whether orders are being checked on this thread, and only a few of them
 }
 
 namespace v3mac::legitimacy {

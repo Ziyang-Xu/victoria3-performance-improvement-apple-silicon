@@ -37,13 +37,14 @@ struct Check {  // the queues of one country being checked on this thread
     const void* country = nullptr;
     Queue queues[2]{};
     Counts own[2], all;
-    bool all_ready = false, all_refused = false;
+    bool own_ready = false, all_ready = false, all_refused = false;
     std::vector<bool> seen;
     std::uint64_t turn = 0;
 
     bool begin(const void* c) {
         queues[0] = first(c), queues[1] = second(c);
-        for (int i = 0; i < 2; ++i) {
+        own_ready = !after_order::few();  // otherwise the native count is as good
+        for (int i = 0; own_ready && i < 2; ++i) {
             if (queues[i].size() < 0 || !queues[i].index_matches(seen)) return false;
             own[i].begin(static_cast<std::size_t>(queues[i].size()));
             own[i].add(queues[i]);
@@ -75,7 +76,7 @@ struct Check {  // the queues of one country being checked on this thread
     void changed(const Order& order, bool valid) {
         const std::int32_t delta = int{valid} - int{order.valid()};
         if (!delta) return;
-        for (int i = 0; i < 2; ++i)
+        for (int i = 0; own_ready && i < 2; ++i)
             if (queues[i].contains(order.at)) own[i].add(order.state(), order.type(), delta);
         if (all_ready) all.add(order.state(), order.type(), delta);
     }
@@ -123,7 +124,7 @@ bool usable(const void* object, std::size_t slot) {  // validity, a virtual func
 }
 
 int on_count(const void* queue, const void* type, const void* state) {
-    if (!check.country || (queue != check.queues[0].at && queue != check.queues[1].at)) return native_count(queue, type, state);
+    if (!check.country || !check.own_ready || (queue != check.queues[0].at && queue != check.queues[1].at)) return native_count(queue, type, state);
     const auto id = read<std::uint32_t>(state, 8);
     const int count = usable(type, 0x38) && usable(state, 0x10) ? check.own[queue == check.queues[1].at].of(id, type) : 0;
     if (counting()) {

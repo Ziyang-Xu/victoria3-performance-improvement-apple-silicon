@@ -28,6 +28,7 @@ python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
 | `invest` | 自治投资评分期间，与候选建筑无关的四个查询每轮只算一次。各国逐笔下单期间，每种建筑在每个州的产出效率、用工、估值和垄断情况只算一次，有建筑增减才重算 | 否，与原版逐项比对 |
 | `invest_parallel` | 每下一笔私人投资，都要给全国各州重新打分，原版只用一个线程。改为先由所有核心一起算好，再按原来的顺序和随机数取用；“这个州能不能建”的答案在两笔订单之间保留 | 否，与原版逐项比对 |
 | `order_memo` | 各国逐笔下投资订单期间，同一个州的建造效率、同一个国家的建造点成本只算一次；每下一单只重新校验同一个州的旧订单，不再校验全部 | 否，与原版逐项比对 |
+| `after_order` | 各国逐笔下投资订单期间，每下一单只整理受影响的部分：新订单直接归档，由谁出资只查一次，只有发生过变化的州区域才重新校验 | 否，与原版逐项比对 |
 | `goods` | 读取商品数量时直接看位图，不再每次查询商品数据库 | 否，与原版逐项比对 |
 | `goods_pool` | 商品表相加、相减、按比例累加时直接按位图逐个处理，不再每种商品查一次表 | 否，与原版逐项比对 |
 | `prestige_cost` | 计算特色商品占成本的比例时，不再为每种商品重新扫一遍明细 | 否，与原版逐项比对 |
@@ -100,7 +101,7 @@ python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
 | `V3PERF_PACE_ALWAYS=1` | 测速用：忽略键鼠输入 |
 | `V3PERF_SHADOW=N` | 每 N 次调用让原版同时计算并比对，日志中 `mismatched` 必须为 0。`V3PERF_SHADOW_ONLY=功能,功能` 只校验指定的功能，快得多 |
 | `V3PERF_FILES=文件` | `read_ahead` 的名单存到这里，不用默认位置。`bench.py` 按 Mod 组合各存一份，不会覆盖玩家自己的 |
-| `V3PERF_SPLIT=1` | 同一局里让原版与新代码轮流处理调用，分别计时（支持 `pop_set`、`dead_pop`、`day_lists`、`hidden_routes`、`migration_sort`、`migration_scan`、`migration_table`、`movement_predict`、`queue_valid`、`ship_usage`、`path_reach`、`supply_path`、`merge_order`、`route_memo`、`unit_supply`、`unit_count`、`naval`、`army_power`、`state_trades`、`substitution`、`pop_orders`、`votes`、`movement_support`、`hire_room`、`journal_find`、`script_checks`、`yield`，以及 `invest_parallel`、`order_memo`、`legitimacy`、`goods_pool`、`prestige_cost`、`pop_strength`、`sol_modifiers`、`unit_modifier`、`modifier_add`、`flag_strings`）；`db_access` 改为启动后测一次单次调用的耗时。`V3PERF_SPLIT=balance` 只轮换并行循环的分派方式，要同时设 `V3PERF_DIAG=1` 才会写进日志 |
+| `V3PERF_SPLIT=1` | 同一局里让原版与新代码轮流处理调用，分别计时（支持 `pop_set`、`dead_pop`、`after_order`、`day_lists`、`hidden_routes`、`migration_sort`、`migration_scan`、`migration_table`、`movement_predict`、`queue_valid`、`ship_usage`、`path_reach`、`supply_path`、`merge_order`、`route_memo`、`unit_supply`、`unit_count`、`naval`、`army_power`、`state_trades`、`substitution`、`pop_orders`、`votes`、`movement_support`、`hire_room`、`journal_find`、`script_checks`、`yield`，以及 `invest_parallel`、`order_memo`、`legitimacy`、`goods_pool`、`prestige_cost`、`pop_strength`、`sol_modifiers`、`unit_modifier`、`modifier_add`、`flag_strings`）；`db_access` 改为启动后测一次单次调用的耗时。`V3PERF_SPLIT=balance` 只轮换并行循环的分派方式，要同时设 `V3PERF_DIAG=1` 才会写进日志 |
 | `V3PERF_DIAG=1` | 启用 `diag`。只计时，不启用热路径计数，对耗时没有可测的影响 |
 | `V3PERF_TEST_PORTRAIT=10:人物,人物…` | 测试用：从第 10 个 tick 起，每个 tick 替界面发一条肖像命令，人物填存档 `character_manager` 里的编号 |
 | `V3PERF_TEST_SAVE=N` | 测试用：每次自动存档前，先写 N 份玩家平时得到的那种二进制压缩存档（`played.v3`），并在日志里记录耗时 |

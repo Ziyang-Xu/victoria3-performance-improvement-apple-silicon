@@ -49,6 +49,7 @@ Feature features[] = {
     {"migration_scan", migration_scan::collect, migration_scan::report},
     {"movement_predict", movement_predict::collect, movement_predict::report},
     {"queue_valid", queue_valid::collect, queue_valid::report},
+    {"after_order", after_order::collect, after_order::report},  // tells queue_valid how much there is to do
     {"db_access", db_access::collect, db_access::report},
     {"ship_usage", ship_usage::collect, ship_usage::report},
     {"supply_path", supply_path::collect, supply_path::report},  // path_reach looks first

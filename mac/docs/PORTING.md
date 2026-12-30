@@ -64,7 +64,7 @@
 | 修正器 | 4.9% | 1.4% |
 | 人口增长 | 3.0% | 2.5% |
 
-**Mac 版独有**：`unit_supply`、`unit_count`（部队单位去重）、`naval`（海军登陆）、`goods`（商品读取）、`db_access`（数据库读取）、`ship_usage`（顶栏造船用量）、`profession_cap`（职业人数上限）、`unit_number`（部队编号）、`dead_pop`（合并人口的除名）、`day_lists`（每日人口名单）、`hidden_routes`（别国部队的路线）、`merge_order`（合并前的排序）、`order_memo`（建造效率、成本和旧订单的校验）、`map_pace`（镜头静止时的地图和烟尘）、`law_memo`（条约里的法律）、`journal_find`（日志查找）、`script_checks`（脚本条件的类型检查）、`votes`（选举计票）、`hire_room`（招工名额）、`movement_support`（政治运动的支持者）、`pop_orders`（州消费汇总）、`sound_guard`（停不下来的音效）、`gui_counts`（军队标记和舰船数）、`goods_pool`（商品表运算）、`prestige_cost`（特色商品比例）、`sol_modifiers`（生活水平加成）、`pop_strength`（政治力量）、`unit_modifier`（部队数值）、`flag_strings`（标记文字）、`legitimacy`（合法性）、`army_power`（批量调动的军队战力）、`migration_table`（移民目的地）、`balance`（按耗时和核心快慢分派）、`load_guard`（修复载入时的崩溃）、`read_ahead`（启动时提前读文件）、`load_rest`（加载时主线程不空转）。它们是在 Mac 上采样发现的热点。
+**Mac 版独有**：`unit_supply`、`unit_count`（部队单位去重）、`naval`（海军登陆）、`goods`（商品读取）、`db_access`（数据库读取）、`ship_usage`（顶栏造船用量）、`profession_cap`（职业人数上限）、`unit_number`（部队编号）、`dead_pop`（合并人口的除名）、`day_lists`（每日人口名单）、`hidden_routes`（别国部队的路线）、`merge_order`（合并前的排序）、`order_memo`（建造效率、成本和旧订单的校验）、`after_order`（下单之后整理队列）、`map_pace`（镜头静止时的地图和烟尘）、`law_memo`（条约里的法律）、`journal_find`（日志查找）、`script_checks`（脚本条件的类型检查）、`votes`（选举计票）、`hire_room`（招工名额）、`movement_support`（政治运动的支持者）、`pop_orders`（州消费汇总）、`sound_guard`（停不下来的音效）、`gui_counts`（军队标记和舰船数）、`goods_pool`（商品表运算）、`prestige_cost`（特色商品比例）、`sol_modifiers`（生活水平加成）、`pop_strength`（政治力量）、`unit_modifier`（部队数值）、`flag_strings`（标记文字）、`legitimacy`（合法性）、`army_power`（批量调动的军队战力）、`migration_table`（移民目的地）、`balance`（按耗时和核心快慢分派）、`load_guard`（修复载入时的崩溃）、`read_ahead`（启动时提前读文件）、`load_rest`（加载时主线程不空转）。它们是在 Mac 上采样发现的热点。
 
 ## 画面与模拟的相互等待
 
@@ -205,6 +205,14 @@
 - `invest_parallel` 用同一套变更号，在两单之间保留“这个州能不能建”。
 - 评分不能这样保留：每下一单，约三分之一的州预计商品消费会变，分数随之改变。
 - 影子校验全量比对 442 万次，偏差为 0。
+
+**每单之后的其余整理（`after_order`）。** 新订单总是排在队尾，但原版此后对该国两条队列里的全部订单从头做五件事：按州归档、两次找出由外国出资的订单、逐单校验、合计需要的建造点、分配建造点。现在按位置记住每一单的情况：
+
+- 州是否属于别国、出资者是不是外国，在下单阶段内不变，记住即可。
+- 校验只把发生过变化的州区域里的订单交给原版。同一区域要**整体**重新校验：后一单能不能建，取决于前面几单占用了多少。VC 1878 只有 18% 的订单需要重新校验。
+- 合计和分配仍然逐单计算，但每单的建造效率已经记住，效率计算过一次新的才重新取。
+- 归档时只把最后一单加进它所在的州。**归档用的哈希表刚扩过容时例外**：原版每次从头填表，元素在大表里的先后次序与“边填边扩容”留下的次序不同，只加一单就会留住旧次序。遇到扩容，下一单仍由原版从头填。这个例外由影子校验发现：VC+MR 1874 约两千次比较中有 1 次次序不同，内容一样。
+- 不足 12 单的队列仍走原版。
 
 **跨越多次评分的答案（`invest`）。** 评分里“这种建筑在这个州的产出效率、用工、估值、自筹概率、有没有被外国公司垄断”都不取决于订单，只取决于加成、科技、价格和现有建筑，因此能一直用到下单阶段里有建筑新增或私有化为止（与建造效率共用同一个期号 `order_memo::values()`）。空闲耕地和排队的建筑种类取决于同一州区域的订单，用变更号。VC 1878 的命中率在 78% 以上。
 
