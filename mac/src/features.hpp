@@ -103,6 +103,21 @@ void start();
 void report();
 }
 
+namespace v3mac::route_memo {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
+namespace v3mac::unit_count {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
+namespace v3mac::unit_supply {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
 namespace v3mac::path_reach {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();

@@ -201,7 +201,11 @@ bool install(const Hook* hooks, std::size_t count) {
     }
     if (mach_vm_protect(task, pool, bytes, false, VM_PROT_READ | VM_PROT_EXECUTE)) return false;
     sys_icache_invalidate(slots, bytes);
-    for (std::size_t i = 0; i < count; ++i) *hooks[i].original = slots + i * kSlot;
+    for (std::size_t i = 0; i < count; ++i) {
+        *hooks[i].original = slots + i * kSlot;
+        for (std::size_t k = 0; k < i; ++k)  // hooked twice: the later one runs first and calls the earlier
+            if (hooks[k].target == hooks[i].target) *hooks[i].original = hooks[k].replacement;
+    }
     for (std::size_t p = 0; p < pages.size(); ++p) {
         if (replace_pages(pages[p], kPage, edits)) continue;
         log("cannot replace page %#lx", pages[p]);

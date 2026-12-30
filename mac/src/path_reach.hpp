@@ -32,19 +32,34 @@ inline int one_way(Node node) {
     return count;
 }
 
-// The search for a mixed route goes over land only in the area it starts from, into the area it
-// ends in, or along connections marked as joining areas.
-inline bool considered(const void* connection, Node from, Node to, Node start, Node goal) {
-    const auto type = read<std::uint8_t>(read<const void*>(connection, 8), 4);
-    if (type != 1 && type != 2 && type != 8) return true;
-    return goal.area() == -1 || read<std::int32_t>(connection, 0x34) || from.area() == start.area() || to.area() == goal.area();
-}
+inline std::uint8_t type_of(const void* connection) { return read<std::uint8_t>(read<const void*>(connection, 8), 4); }
+
+// The game has a search for mixed routes (land and sea) and one that stays in one network. Both go
+// over land only in the area they start from, into the area they end in, or along connections marked
+// as joining areas. These are the connections they look at; whether one may be used is up to `valid`.
+struct Mixed {
+    Node start, goal;
+    bool operator()(const void* connection, Node from, Node to) const {
+        const auto type = type_of(connection);
+        if (type != 1 && type != 2 && type != 8) return true;
+        return goal.area() == -1 || read<std::int32_t>(connection, 0x34) || from.area() == start.area() || to.area() == goal.area();
+    }
+};
+struct Single {
+    Node start, goal;
+    bool land;
+    bool operator()(const void* connection, Node from, Node to) const {
+        if (type_of(connection) == 6) return false;  // between land and sea
+        return !land || read<std::int32_t>(connection, 0x34) || from.area() == start.area() || to.area() == goal.area();
+    }
+};
 
 // Walks from the goal against the direction of travel. If that ends before it has met the start,
 // no search from the start can succeed. nullopt: the start was met, or more than Limit nodes were
 // found, so the game has to search. Otherwise the number of nodes the goal can be reached from.
-template<std::size_t Limit, class Valid>  // Valid: bool(connection, node it leads to)
-std::optional<int> cut_off(Node start, Node goal, Valid&& valid) {
+template<std::size_t Limit, class Considered, class Valid>  // Valid: bool(connection, node it leads to)
+std::optional<int> cut_off(const Considered& considered, Valid&& valid) {
+    const Node start = considered.start, goal = considered.goal;
     std::array<Node, Limit> found;
     std::size_t count = 0;
     found[count++] = goal;
@@ -53,9 +68,9 @@ std::optional<int> cut_off(Node start, Node goal, Valid&& valid) {
         for (std::int32_t i = 0, degree = to.degree(); i < degree; ++i) {
             const void* connection = to.connection(i);
             const Node from = other_end(connection, to);
-            if (!from.at || !considered(connection, from, to, start, goal)) continue;
+            if (!from.at || !considered(connection, from, to)) continue;
             bool known = false;
-            for (std::size_t j = 0; j < count && !known; ++j) known = found[j] == from;
+            for (std::size_t j = 0; j < count; ++j) known |= found[j] == from;  // to the end: four at a time
             if (known || !valid(connection, to)) continue;
             if (from == start || count == Limit) return {};
             found[count++] = from;

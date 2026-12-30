@@ -28,7 +28,8 @@ void expect(bool ok, const char* what) {
 
 constexpr std::size_t kLimit = 16;
 
-void round() {
+template<class Rule>
+void round(Rule rule) {
     const int n = 2 + pick(60), m = pick(3 * n), open = 1 + pick(10);
     std::vector<FakeNode> nodes(static_cast<std::size_t>(n));
     std::vector<Definition> types(9);
@@ -56,6 +57,7 @@ void round() {
     }
     const auto valid = [&](const void* c, Node to) { return !closed.count({c, to.at}); };
     const Node start{&nodes[0]}, goal{&nodes[1]};
+    rule.start = start, rule.goal = goal;
     // Everything the start can get to, and everything that can get to the goal, by plain searches.
     const auto flood = [&](Node first, bool forward) {
         std::set<const void*> seen{first.at};
@@ -63,14 +65,14 @@ void round() {
             for (std::int32_t i = 0; i < queue.front().degree(); ++i) {
                 const void* c = queue.front().connection(i);
                 const Node here = queue.front(), there = other_end(c, here), from = forward ? here : there, to = forward ? there : here;
-                if (there.at && considered(c, from, to, start, goal) && valid(c, to) && seen.insert(there.at).second) queue.push_back(there);
+                if (there.at && rule(c, from, to) && valid(c, to) && seen.insert(there.at).second) queue.push_back(there);
             }
         return seen;
     };
     const bool reachable = flood(start, true).count(goal.at);
     const auto sources = flood(goal, false);
     expect(reachable == (sources.count(start.at) != 0), "both directions agree");
-    const auto result = cut_off<kLimit>(start, goal, valid);
+    const auto result = cut_off<kLimit>(rule, valid);
     expect(!(result && reachable), "a reachable goal is never cut off");
     if (!reachable) {
         const bool small = sources.size() <= kLimit;
@@ -92,7 +94,8 @@ void round() {
 } // namespace
 
 int main() {
-    for (int i = 0; i < 100000; ++i) round();
+    for (int i = 0; i < 100000; ++i) round(Mixed{});
+    for (int i = 0; i < 100000; ++i) round(Single{{}, {}, i % 2 == 0});
     std::printf("path_reach_test: %ld checks, %ld cut off, %ld beyond the limit, %ld failures\n", checks, cuts, beyond, failures);
     return failures != 0;
 }

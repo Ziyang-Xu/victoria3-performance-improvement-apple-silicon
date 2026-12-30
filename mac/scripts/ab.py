@@ -4,8 +4,9 @@
   ab.py SCENE --rounds 3 native old:V3PERF_OFF=pop_set new:
 
 A configuration is NAME:ENV[+ENV...]. `native` runs without the library. The order is reversed in
-every other round. Compare wall times only between runs with a similar GHz. The clock is an average over
-all threads, so it also moves when a configuration changes how many threads spin: never scale by it.
+every other round. DYLIB=FILE among the settings uses another build. Compare wall times only between
+runs with a similar GHz. The clock is an average over all threads, so it also moves when a
+configuration changes how many threads spin: never scale by it.
 Scenes live in .local/scenes.json, for example
   {"apr": {"save": ".local/saves/apr1897.v3", "start": "1897.4.3", "days": 26,
            "until": "1897.5.2", "autosave": "monthly"}}
@@ -38,6 +39,9 @@ def digest(save):
 
 
 def run(scene_name, scene, name, env, dylib, extra):
+    env, other = [e for e in env if not e.startswith('DYLIB=')], [e[6:] for e in env if e.startswith('DYLIB=')]
+    if other:
+        dylib = Path(other[0]).resolve(strict=True)
     command = [sys.executable, str(ROOT / 'mac/scripts/bench.py'), f'{scene_name}-{name}',
                '--save', ROOT / scene['save'], '--days', scene['days'], '--start', scene['start'],
                '--until', scene['until'], '--autosave', scene['autosave'], *extra]

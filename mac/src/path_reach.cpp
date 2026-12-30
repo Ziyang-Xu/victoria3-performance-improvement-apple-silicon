@@ -6,10 +6,11 @@
 #include <cstdlib>
 #include <utility>
 
-// To rate invasions and deployments the AI looks for a supply route to each theatre. Most of them
-// lie in a country whose borders are closed to it. The game finds that out by walking through every
-// place the army can get to, over a millisecond each time. Seen from the destination it is plain
-// after a few steps: no connection that leads there may be used.
+// To rate invasions and deployments the AI looks for a supply route to each theatre, and for a march
+// from each army to each front. Most of them lie in a country whose borders are closed to it, or
+// overseas. The game finds that out by walking through every place the army can get to, over a
+// thousand nodes each time. Seen from the destination it is plain after a few steps: no connection
+// that leads there may be used.
 namespace v3mac::path_reach {
 namespace {
 
@@ -37,16 +38,26 @@ using ProvinceAt = std::uint16_t (*)(const std::int64_t* position);
 using IsSet = bool (*)(const std::uint16_t* province);
 using Nearest = const void* (*)(const void* map, std::uint16_t province, const std::int64_t* position, const void* manager);
 using Valid = bool (*)(const void* finder, const void* connection, const void* node);
-void* find_at;
+using Search = bool (*)(void* finder, const void* start, const void* goal);
+void *find_at, *search_at;
 Find native;
+Search native_search;
 ProvinceAt province_at;
 IsSet is_set;
 Nearest nearest;
 
-constexpr std::size_t kLimit = 64;
+constexpr std::size_t kLimit = 64, kSingleLimit = 128;
 std::uint64_t shadow = 0;
-std::atomic<std::uint64_t> calls, cut, nodes, found, missed, checked, mismatched;
-Split split;
+struct Count {
+    std::atomic<std::uint64_t> calls, cut, nodes, found, missed, checked, mismatched;
+    Split split;
+    void report(const char* name) const {
+        const auto count = cut.load();
+        log("%s calls=%llu cut=%llu nodes=%.1f found=%llu missed=%llu checked=%llu mismatched=%llu", name, calls.load(),
+            count, count ? double(nodes) / count : 0, found.load(), missed.load(), checked.load(), mismatched.load());
+        split.report(name);
+    }
+} mixed, single;
 
 struct Scratch : Path {  // for a second opinion
     Scratch(const Path& p) : Path{p.from, p.to, nullptr, 0, 0, p.allocator, 0, 0} {}
@@ -78,35 +89,62 @@ bool two_way(const void* manager) {
     return !alone;
 }
 
+template<std::size_t Limit, class Rule, class Second>
+bool fails(Count& count, const void* finder, const Rule& rule, Second&& second) {
+    const auto valid = read<Valid>(read<const void*>(finder, 0), 0x18);
+    const auto size = cut_off<Limit>(rule, [&](const void* connection, Node node) { return valid(finder, connection, node.at); });
+    if (!size) return false;
+    if (counting()) {
+        count.nodes.fetch_add(static_cast<std::uint64_t>(*size), std::memory_order_relaxed);
+        if (const auto turn = count.cut.fetch_add(1, std::memory_order_relaxed); shadow && turn % shadow == 0) {
+            count.checked.fetch_add(1, std::memory_order_relaxed);
+            if (second() && count.mismatched.fetch_add(1, std::memory_order_relaxed) < 20)
+                log("path_reach MISMATCH: there is a way, cut off after %d nodes", *size);
+        }
+    }
+    return true;
+}
+
 bool find(void* finder, Path& path) {
     const Node from = node_of(finder, path.from), to = node_of(finder, path.to);
     if (from.at && to.at && !(from == to) && two_way(read<const void*>(finder, 0x10))) {
-        const auto valid = read<Valid>(read<const void*>(finder, 0), 0x18);
-        const auto size = cut_off<kLimit>(from, to, [&](const void* connection, Node node) { return valid(finder, connection, node.at); });
-        if (size) {
-            if (counting()) {
-                nodes.fetch_add(*size, std::memory_order_relaxed);
-                if (const auto turn = cut.fetch_add(1, std::memory_order_relaxed); shadow && turn % shadow == 0) {
-                    checked.fetch_add(1, std::memory_order_relaxed);
-                    Scratch second(path);
-                    if (native(finder, second) && mismatched.fetch_add(1, std::memory_order_relaxed) < 20)
-                        log("path_reach MISMATCH: there is a way of %d moves, cut off after %d nodes", second.count, *size);
-                }
-            }
-            return false;
-        }
+        const bool failed = fails<kLimit>(mixed, finder, Mixed{from, to}, [&] {
+            Scratch second(path);
+            return native(finder, second);
+        });
+        if (failed) return false;
     }
     const bool result = native(finder, path);
-    if (counting()) (result ? found : missed).fetch_add(1, std::memory_order_relaxed);
+    if (counting()) (result ? mixed.found : mixed.missed).fetch_add(1, std::memory_order_relaxed);
     return result;
 }
 
 bool on_find(void* finder, Path& path) {
     if (multiplayer()) return native(finder, path);
-    if (counting()) calls.fetch_add(1, std::memory_order_relaxed);
+    if (counting()) mixed.calls.fetch_add(1, std::memory_order_relaxed);
     if (!Split::on()) return find(finder, path);
     bool result;
-    split.both(1, [&] { Scratch unused(path); native(finder, unused); }, [&] { result = find(finder, path); });
+    mixed.split.both(1, [&] { Scratch unused(path); native(finder, unused); }, [&] { result = find(finder, path); });
+    return result;
+}
+
+// The caller has looked up the two nodes, they differ, and it reads nothing from a finder that failed.
+bool search(void* finder, const void* start, const void* goal) {
+    if (two_way(read<const void*>(finder, 0x10))) {
+        const Single rule{{start}, {goal}, !read<std::uint8_t>(finder, 0x2c)};
+        if (fails<kSingleLimit>(single, finder, rule, [&] { return native_search(finder, start, goal); })) return false;
+    }
+    const bool result = native_search(finder, start, goal);
+    if (counting()) (result ? single.found : single.missed).fetch_add(1, std::memory_order_relaxed);
+    return result;
+}
+
+bool on_search(void* finder, const void* start, const void* goal) {
+    if (multiplayer()) return native_search(finder, start, goal);
+    if (counting()) single.calls.fetch_add(1, std::memory_order_relaxed);
+    if (!Split::on()) return search(finder, start, goal);
+    bool result;  // the finder keeps the way it found, which is the same one in either order
+    single.split.both(1, [&] { native_search(finder, start, goal); }, [&] { result = search(finder, start, goal); });
     return result;
 }
 
@@ -118,14 +156,14 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
     symbols.push_back({"__ZN14NTravelNetwork13GetProvinceAtERK7CVectorI11CFixedPointLi2EE", reinterpret_cast<void**>(&province_at)});
     symbols.push_back({"__ZNK18CProvinceReference5IsSetEv", reinterpret_cast<void**>(&is_set)});
     symbols.push_back({"__ZN12_GLOBAL__N_125FindNearestNodeInProvinceERK4CMap18CProvinceReferenceRK7CVectorI11CFixedPointLi2EERKN14NTravelNetwork8CManagerE", reinterpret_cast<void**>(&nearest)});
+    symbols.push_back({"__ZN14NTravelNetwork11CPathfinder12FindPathImplERKNS_5CNodeES3_", &search_at});
+    hooks.push_back({&search_at, reinterpret_cast<void*>(on_search), reinterpret_cast<void**>(&native_search)});
     hooks.push_back({&find_at, reinterpret_cast<void*>(on_find), reinterpret_cast<void**>(&native)});
 }
 
 void report() {
-    const auto count = cut.load();
-    log("path_reach calls=%llu cut=%llu nodes=%.1f found=%llu missed=%llu checked=%llu mismatched=%llu", calls.load(),
-        count, count ? double(nodes) / count : 0, found.load(), missed.load(), checked.load(), mismatched.load());
-    split.report("path_reach");
+    mixed.report("path_reach supply");
+    single.report("path_reach march");
 }
 
 } // namespace v3mac::path_reach
