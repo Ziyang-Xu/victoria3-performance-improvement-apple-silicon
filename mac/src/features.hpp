@@ -23,6 +23,7 @@ std::int64_t now();  // milliseconds
 bool idle();         // nobody has touched the keyboard or mouse for a while
 bool recently_pressed();  // a key, a mouse button or the wheel a moment ago; moving the mouse does not count
 bool racing();       // the game runs at the highest speed, not paused and not just loaded
+std::int64_t until_tick_begins(std::int64_t late);  // milliseconds a picture should still wait that is due by `late`
 void sleep_until_tick_ends(std::int64_t rest);  // or for a short while, at most `rest` milliseconds
 void simulation_idle();  // called by the simulation when it has nothing left to do; wakes the main thread
 int frame_interval();  // milliseconds between two frames while idle
@@ -132,6 +133,26 @@ void report();
 }
 
 namespace v3mac::profession_cap {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
+namespace v3mac::goal_turns {  // which goals of the AI have their turn
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
+namespace v3mac::objectives {  // what the AI may aim for in each region
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
+namespace v3mac::communities {  // the community of a culture in a state
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
+namespace v3mac::dependents {  // hands dependents to other people of the state
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
 }

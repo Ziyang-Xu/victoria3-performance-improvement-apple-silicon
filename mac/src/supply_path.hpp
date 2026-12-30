@@ -4,6 +4,7 @@
 #include "fixed.hpp"
 #include "path_reach.hpp"
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <limits>
 #include <utility>
@@ -119,10 +120,15 @@ public:
     }
 
     // Takes over what a connection costs now. False: it does not fit.
-    bool refresh(const void* connection) {
+    bool refresh(const void* connection, bool& changed) {
         auto it = std::lower_bound(by_connection_.begin(), by_connection_.end(), std::pair{connection, Index{0}});
         bool good = true;
-        for (; it != by_connection_.end() && it->first == connection; ++it) good &= price(edges[it->second], connection);
+        for (; it != by_connection_.end() && it->first == connection; ++it) {
+            auto& edge = edges[it->second];
+            const auto before = edge.cost;
+            good &= price(edge, connection);
+            changed |= edge.cost != before;
+        }
         return good;
     }
 
@@ -310,6 +316,85 @@ public:
             at = before;
         }
     }
+};
+
+// Finished searches. One goes the same way again if the network has not changed and every question it
+// asked (may this country pass here?) has the same answer now, whatever has happened in between.
+class Memory {
+public:
+    struct Question { Index edge, place : 31, allowed : 1; };
+    struct Key {
+        std::uint64_t country, options;  // only to keep the searches of different countries apart
+        Index start, goal;
+        Rules rules;
+        bool operator==(const Key& o) const {
+            return country == o.country && options == o.options && start == o.start && goal == o.goal && rules.most == o.rules.most && rules.half == o.rules.half && rules.whole == o.rules.whole;
+        }
+        std::size_t hash() const {
+            std::uint64_t h = country ^ options << 17;
+            for (const auto part : {std::uint64_t{start} << 32 | goal, static_cast<std::uint64_t>(rules.most)}) h = (h ^ part) * 0x9e3779b97f4a7c15, h ^= h >> 29;
+            return h;
+        }
+    };
+
+    explicit Memory(std::size_t sets) : entries_(sets * kWays) {}
+
+    // same(question): whether its answer still holds. The steps are edges, from the goal back.
+    template<class Same>
+    bool recall(const Key& key, std::uint64_t version, bool& found, std::vector<Index>& steps, Same&& same) {
+        auto* const set = set_of(key);
+        for (std::size_t i = 0; i < kWays; ++i) {
+            auto& e = set[i];
+            const Turn turn(e);
+            if (!turn.mine || !e.used || !(e.key == key)) continue;
+            if (e.version != version) return false;
+            for (const auto& question : e.questions)
+                if (!same(question)) return false;
+            e.used = clock_.fetch_add(1, std::memory_order_relaxed) + 1;
+            found = e.found;
+            steps = e.steps;
+            return true;
+        }
+        return false;
+    }
+    // Takes the place of an older answer to the same, or else of the one not used for longest.
+    void keep(const Key& key, std::uint64_t version, bool found, const std::vector<Index>& steps, const std::vector<Question>& questions) {
+        if (questions.size() > kMost || steps.size() > kMost) return;
+        auto* const set = set_of(key);
+        Entry* oldest = nullptr;
+        std::uint64_t used = ~std::uint64_t{0};
+        for (std::size_t i = 0; i < kWays; ++i) {
+            const Turn turn(set[i]);
+            if (!turn.mine) continue;
+            const auto rank = set[i].used && set[i].key == key ? 0 : set[i].used + 1;
+            if (rank < used) used = rank, oldest = set + i;
+        }
+        if (!oldest) return;
+        const Turn turn(*oldest);
+        if (!turn.mine) return;
+        auto& e = *oldest;
+        e.used = clock_.fetch_add(1, std::memory_order_relaxed) + 1, e.found = found, e.version = version, e.key = key, e.steps = steps, e.questions = questions;
+    }
+
+private:
+    static constexpr std::size_t kMost = 1024, kWays = 4;
+    struct Entry {
+        std::atomic_flag busy;
+        bool found = false;
+        std::uint64_t used = 0, version = 0;  // used: when; 0: never
+        Key key{};
+        std::vector<Index> steps;
+        std::vector<Question> questions;
+    };
+    struct Turn {  // nobody waits: a thread that comes second searches
+        Entry& entry;
+        const bool mine;
+        explicit Turn(Entry& e) : entry(e), mine(!e.busy.test_and_set(std::memory_order_acquire)) {}
+        ~Turn() { if (mine) entry.busy.clear(std::memory_order_release); }
+    };
+    Entry* set_of(const Key& key) { return &entries_[key.hash() % (entries_.size() / kWays) * kWays]; }
+    std::vector<Entry> entries_;
+    std::atomic<std::uint64_t> clock_{0};
 };
 
 } // namespace v3mac::supply_path

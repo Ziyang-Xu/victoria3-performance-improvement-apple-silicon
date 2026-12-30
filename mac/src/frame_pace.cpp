@@ -70,7 +70,9 @@ void on_picture(void* idler) {
     int interval = 0;
     if (!multiplayer() && pace::racing()) {
         interval = idle ? pace::frame_interval() : active_interval(start);
-        if (const auto rest = pace::rest(start, last, interval)) {
+        auto rest = pace::rest(start, last, interval);
+        if (!rest && idle) rest = pace::until_tick_begins(start - last - interval);
+        if (rest) {
             missed += step(idler);
             // Pictures must follow each other in number, or the map takes this for a pause and
             // colours every province again, with the world locked.

@@ -8,11 +8,11 @@
 #include <utility>
 
 // For every picture the map takes over what has changed in the world: buildings and companies in the
-// cities, troops along the fronts, the ground beneath them, arrows of supply routes. The world is
-// locked meanwhile. At the highest speed a week passes within a second and something always has
-// changed. As long as the camera rests, most pictures keep the cities, fronts, ground and arrows of
-// the one before. The camera, ships, names, borders and animations go on in every picture; smoke,
-// dust and fire take fewer but longer steps then, as they may need more time than all the rest.
+// cities, troops along the fronts, battles at sea, the ground beneath them, arrows of supply routes.
+// The world is locked meanwhile. At the highest speed a week passes within a second and something
+// always has changed. As long as the camera rests, most pictures keep all that of the one before. The
+// camera, ships, names, borders and animations go on in every picture; smoke, dust and fire take fewer
+// but longer steps then, as they may need more time than all the rest.
 namespace v3mac::map_pace {
 namespace {
 
@@ -20,7 +20,7 @@ using Update = void (*)(void* map, const void* camera, float seconds);
 using Part = void (*)(void* manager);
 using Timed = void (*)(void* manager, float seconds);
 Update native_update;
-Part native_ground, native_front, native_arrows;
+Part native_ground, native_front, native_arrows, native_battles;
 Timed native_city;
 using Particles = void (*)(void* particles, double seconds);
 Particles native_particles;
@@ -36,7 +36,7 @@ void on_update(void* map, const void* camera, float seconds) {
     static Rest rest;  // one map, one picture at a time
     Picture picture{map, pace::now(), !multiplayer() && pace::racing(), pace::recently_pressed(), {}};
     std::memcpy(&picture.view, static_cast<const char*>(camera) + kView, sizeof picture.view);
-    const bool keep = rest.keep(picture, milliseconds);
+    const bool keep = rest.keep(picture, pace::idle() ? milliseconds * 2 : milliseconds);
     keeping.store(keep, std::memory_order_release);
     (keep ? kept : renewed).fetch_add(1, std::memory_order_relaxed);
     native_update(map, camera, seconds);
@@ -54,6 +54,11 @@ void on_front(void* manager) {
 
 void on_arrows(void* graphics) {
     if (!resting()) native_arrows(graphics);
+}
+
+// Which ships take part in the battles at sea, and how damaged they are. How they move goes on.
+void on_battles(void* manager) {
+    if (!resting()) native_battles(manager);
 }
 
 void on_city(void* manager, float seconds) {
@@ -78,7 +83,7 @@ void on_particles(void* particles, double seconds) {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
     milliseconds = interval(std::getenv("V3PERF_MAP_MS"));
     if (!milliseconds) return;
-    static void* targets[6];
+    static void* targets[7];
     auto hook = [&, i = 0](const char* name, auto* replacement, auto& native) mutable {
         symbols.push_back({name, &targets[i]});
         hooks.push_back({&targets[i++], reinterpret_cast<void*>(replacement), reinterpret_cast<void**>(&native)});
@@ -87,6 +92,7 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
     hook("__ZN13CGraphicalMap25UpdateDynamicTerrainQueueEv", on_ground, native_ground);
     hook("__ZN20CCityGraphicsManager6UpdateEf", on_city, native_city);
     hook("__ZN21CFrontGraphicsManager6UpdateEv", on_front, native_front);
+    hook("__ZN21CNavalGraphicsManager20UpdateBattleDioramasEv", on_battles, native_battles);
     hook("__ZN14CRouteGraphics15UpdateHighlightEv", on_arrows, native_arrows);
     hook("__ZN13CPdxParticle26UpdateEd", on_particles, native_particles);
 }

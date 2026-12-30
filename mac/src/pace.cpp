@@ -44,7 +44,7 @@ struct { std::uint64_t ended, count, gaps, inside; } between;  // simulation thr
 void on_tick(void* state, int hours) {
     const auto began = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     if (between.ended && began - between.ended < 1'000'000'000) between.gaps += began - between.ended, ++between.count;
-    locked([&] { ticks.begin(state, read<std::int32_t>(state, 8), read<std::int32_t>(state, 0x60) == kFastest); return 0; });
+    locked([&] { ticks.begin(state, read<std::int32_t>(state, 8), read<std::int32_t>(state, 0x60) == kFastest, now()); return 0; });
     tick(state, hours);
     locked([&] { ticks.end(now()); return pthread_cond_signal(&tick_ended); });
     between.ended = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
@@ -97,6 +97,7 @@ void start() {
 
 std::int64_t now() { return static_cast<std::int64_t>(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1000000); }
 bool racing() { return locked([] { return ticks.racing(now()); }); }
+std::int64_t until_tick_begins(std::int64_t late) { return locked([&] { return ticks.until_begin(now(), late); }); }
 void sleep_until_tick_ends(std::int64_t rest) {
     locked([&] {
         if (!ticks.inside() && rests != std::exchange(seen, rests)) return 0;  // the game can go on right now

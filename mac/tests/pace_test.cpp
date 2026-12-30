@@ -40,6 +40,10 @@ int main() {
     assert(!t.racing(now));
     run(&b, 20);
     assert(t.racing(now) && !t.inside());
+    assert(t.until_begin(now, 0) == 50 && t.until_begin(now, 49) == 1 && t.until_begin(now, 50) == 0 && t.until_begin(now, 9000) == 0);  // between two ticks
+    t.begin(&b, hours += 6, true, now);
+    assert(t.until_begin(now, 0) == 0 && t.until_begin(now + 7, 0) == 0 && t.until_begin(now + 8, 0) == 50 && t.until_begin(now + 20, 60) == 0);
+    t.end(now);
     t.begin(&b, hours += 6, false);  // a slower speed
     assert(!t.racing(now) && t.inside());
     t.end(now);

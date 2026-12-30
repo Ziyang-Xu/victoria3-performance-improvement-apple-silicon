@@ -10,6 +10,7 @@ inline constexpr double kActiveSeconds = 1.5;
 inline constexpr double kPressedSeconds = 0.3;
 inline constexpr int kSettledTicks = 16;            // four game days
 inline constexpr std::int64_t kBetweenTicks = 300;  // longer without a tick: paused, or a slow speed
+inline constexpr std::int64_t kJustBegun = 8, kPatience = 50;
 
 inline int idle_interval(const char* text) {
     if (!text || !*text) return kDefault;
@@ -28,13 +29,14 @@ inline int choose(double seconds_since_input, int native, int idle) {
 // save has been loaded must not move to another tick, so the first days are left alone.
 class Ticks {
 public:
-    void begin(const void* state, std::int32_t hours, bool fastest) {
+    void begin(const void* state, std::int32_t hours, bool fastest, std::int64_t now = 0) {
         const auto step = static_cast<std::int64_t>(hours) - hours_;
         if (state != state_ || step < 0 || step > 24) count_ = 0;
         state_ = state;
         hours_ = hours;
         fastest_ = fastest;
         inside_ = true;
+        began_ = now;
     }
     void end(std::int64_t now) {
         inside_ = false;
@@ -46,13 +48,19 @@ public:
         return fastest_ && count_ >= kSettledTicks && (inside_ || now - ended_ < kBetweenTicks);
     }
     bool inside() const { return inside_; }
+    // A picture that is still being drawn when the tick ends keeps the main thread from posting the next
+    // one. So a picture that is due by `late` milliseconds waits for the beginning of a tick, but not for long.
+    std::int64_t until_begin(std::int64_t now, std::int64_t late) const {
+        const bool just_begun = inside_ && now - began_ < kJustBegun;
+        return just_begun ? 0 : std::max<std::int64_t>(kPatience - late, 0);
+    }
 
 private:
     const void* state_ = nullptr;
     std::int32_t hours_ = 0;
     int count_ = 0;
     bool fastest_ = false, inside_ = false;
-    std::int64_t ended_ = 0;
+    std::int64_t ended_ = 0, began_ = 0;
 };
 
 // Milliseconds until the next picture is due.

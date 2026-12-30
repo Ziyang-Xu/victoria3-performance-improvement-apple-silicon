@@ -14,7 +14,7 @@ namespace {
 
 std::mt19937 rng(5);
 int pick(int n) { return static_cast<int>(rng() % static_cast<unsigned>(n)); }
-long checks, failures, found, longest;
+long checks, failures, found, longest, remembered;
 void expect(bool ok, const char* what) {
     ++checks;
     if (!ok && ++failures < 10) std::printf("FAILED: %s\n", what);
@@ -140,32 +140,59 @@ void round(Search& search) {
         if (type == 4 || type >= 8) return static_cast<const FakeConnection*>(connection)->cost % 7 != 3;
         return !shut.count({node, type <= 2 ? 0 : type == 6 ? 1 : 2});
     };
-    for (int i = 0; i < 8; ++i) {
+    // A second pass asks the same again after some places have opened or closed: what is remembered must
+    // be what a search would find now.
+    Memory memory(2);
+    std::uint64_t version = 1;
+    std::vector<std::pair<std::size_t, std::size_t>> asked;
+    for (int i = 0; i < 16; ++i) {
         if (i == 4 && m) {  // costs change
+            ++version;
             for (int j = pick(6); j-- > 0;) {
                 auto& c = links[static_cast<std::size_t>(pick(m))];
                 c.cost = pick(300000000);
-                expect(net.refresh(&c), "new cost fits");
+                bool changed = false;
+                expect(net.refresh(&c, changed) && changed, "new cost fits");
             }
             expect(!net.outdated(), "costs are the game's");
             auto& c = links[static_cast<std::size_t>(pick(m))];
             const auto before = c.cost;
             c.cost = std::int64_t{1} << 32;
-            expect(!net.refresh(&c) && net.outdated(), "cost that does not fit");
+            bool changed = false;
+            expect(!net.refresh(&c, changed) && net.outdated(), "cost that does not fit");
             c.cost = before;
-            expect(net.refresh(&c) && !net.outdated(), "and back");
+            expect(net.refresh(&c, changed) && !net.outdated(), "and back");
         }
-        const auto s = static_cast<std::size_t>(pick(n)), g = static_cast<std::size_t>(pick(n));
+        const bool again = i >= 8 && !asked.empty();
+        if (again && !pick(3)) {
+            const std::pair<const void*, int> one{all[static_cast<std::size_t>(pick(n))], pick(3)};
+            if (!shut.erase(one)) shut.insert(one);
+        }
+        const auto [s, g] = again ? asked[static_cast<std::size_t>(pick(static_cast<int>(asked.size())))] : std::pair{static_cast<std::size_t>(pick(n)), static_cast<std::size_t>(pick(n))};
         if (s == g) continue;
+        asked.push_back({s, g});
         const bool wraps = pick(2);
-        const Rules rules{pick(4) ? INT64_MAX / 4 : pick(2000) * 100000LL, wraps ? grid * 50000LL : 0, wraps ? grid * 100000LL : 0};
+        const Rules rules{again || pick(4) ? INT64_MAX / 4 : pick(2000) * 100000LL, wraps ? grid * 50000LL : 0, wraps ? grid * 100000LL : 0};
         std::vector<const FakeConnection*> expected, way;
         const bool there = plain(land, sea, all[s], all[g], rules, at_sea, valid, expected);
         const auto start = net.find(all[s]), goal = net.find(all[g]);
-        const auto answer = search.run(net, start, goal, rules, [&](Index edge, Index place, Search::Kind) { return valid(net.connections[edge], net.nodes[place]); });
+        const Memory::Key key{1, 2, start, goal, rules};
+        std::vector<Memory::Question> questions;
+        std::vector<Index> steps;
+        bool known = false;
+        const bool recalled = memory.recall(key, version, known, steps, [&](const Memory::Question& q) { return valid(net.connections[q.edge], net.nodes[q.place]) == static_cast<bool>(q.allowed); });
+        const auto answer = search.run(net, start, goal, rules, [&](Index edge, Index place, Search::Kind) {
+            const bool allowed = valid(net.connections[edge], net.nodes[place]);
+            questions.push_back({edge, place, allowed});
+            return allowed;
+        });
         expect(answer != Answer::unable, "numbers fit");
         const bool ours = answer == Answer::found;
         expect(there == ours, "same answer");
+        std::vector<Index> now;
+        if (ours) search.walk(net, goal, [&](Index edge, Index, Index) { now.push_back(edge); });
+        if (recalled) ++remembered, expect(known == ours && steps == now, "what is remembered");
+        else memory.keep(key, version, ours, now, questions);
         if (!there || !ours) continue;
         ++found;
         auto at = goal;
@@ -187,6 +214,6 @@ int main() {
     }
     Search search;
     for (int i = 0; i < 60000; ++i) round(search);
-    std::printf("supply_path_test: %ld checks, %ld ways, longest %ld, %ld failures\n", checks, found, longest, failures);
+    std::printf("supply_path_test: %ld checks, %ld ways, longest %ld, %ld remembered, %ld failures\n", checks, found, longest, remembered, failures);
     return failures != 0;
 }

@@ -38,6 +38,8 @@ python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
 | `pop_set` | 从利益集团和政治运动里移除人口时，先看上次记下的位置，不对再用向量指令查找，不再从头逐个比较；人口消失或换国时，只去问它真正参加的政治运动，不再问遍全国 | 否，与原版逐项比对 |
 | `dead_pop` | 人口合并后要从国家和文化的名单里除名：国家的名单先看记下的位置，文化的名单用向量指令查找，不再逐个比较 | 否，与原版逐项比对 |
 | `day_lists` | 人口按编号分成 30 份，每天轮到一份做月度计算。人口出现或消失时先记下，等那一份要用时一次改完，不再每次挪动半张名单 | 否，与原版逐项比对 |
+| `communities` | 查找州里某文化的社群时，不再逐个打开社群对象，先看一张“社群 → 文化”的小表；清理旧社群时先看今天轮到没有（28 个里有 1 个），再问那里是不是故土 | 否，与原版逐项比对 |
+| `dependents` | 小人口解散或士兵阵亡后，他们抚养的人要按人数随机分给同州的其他人。改写了查找人选和计算权重的部分，随机数仍由原版抽取 | 否，与原版逐项比对 |
 | `merge_order` | 每周合并小人口之前要按人数排序，原版每比较一次就重新数一遍两边的人数。改为每个人口只数一次 | 否，与原版逐项比对 |
 | `pop_strength` | 汇总利益集团的政治力量时，没有人支持该集团的人口立即跳过（约六成），各人口的数据成批取来再算 | 否，与原版逐项比对 |
 | `movement_support` | 统计政治运动的支持者时，原版把运动里的人口走两遍，每个人口各查十来个数。改为一遍算出两份结果，并成批取数据 | 否，与原版逐项比对 |
@@ -53,7 +55,9 @@ python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
 | `db_access` | 读取商品、人口类型、建筑等 20 个数据库时，只查一次当前事务层，不再查四次 | 否，返回同一个地址，与原版逐项比对 |
 | `ship_usage` | 顶栏“造船用量”刷新时，全国舰船只统计一次，不再为队列里的每支运输船队重数一遍 | 否，只影响显示，与原版逐项比对 |
 | `path_reach` | AI 评估登陆和部署要查补给路线和行军路线，多数目的地根本去不了。先从目的地反向看几步，断定走不通就不再搜遍全图 | 否，只提前得出同样的“走不通”，与原版逐项比对 |
-| `supply_path` | 走得通的补给路线（军队每天都要查）仍用原版的算法搜，但路网换成一份紧凑的副本，相邻的地点在内存里也相邻；能否通行每个州只问一次 | 否，路线与原版逐段比对 |
+| `supply_path` | 走得通的补给路线（军队每天都要查）仍用原版的算法搜，但路网换成一份紧凑的副本，相邻的地点在内存里也相邻；能否通行每个州只问一次。记住搜过的路线，路网和问到的通行权都没变就直接取用 | 否，路线与原版逐段比对 |
+| `goal_turns` | 每个 tick 要问遍所有国家的所有 AI 目标“这次轮到没有”，其中有的要翻遍该国的法律才知道多久轮一次。先排除无论如何都轮不到的，约九成不必再问 | 否，与原版逐项比对 |
+| `objectives` | AI 每个 tick 都要对没有目标的战略区域逐个问脚本“这里能定什么目标”，逐国串行。先用全部线程算好接下来 64 个国家的答案；期间有目标开始、结束或改变，剩下的作废重算 | 否，与原版逐项比对 |
 | `route_memo` | AI 的同一个目标在一次思考里反复查同一条补给路线或行军路线，只搜一次 | 否，与原版逐项比对 |
 | `script_checks` | 每求一个脚本条件、每走一步脚本链接（如 `owner`），原版都要重新列出它接受哪些对象类型。改为每类只问一次 | 否，与原版逐项比对 |
 | `journal_find` | 脚本常问“这个国家有没有某条日志”，原版每次都把该国的日志逐条翻一遍，装了大型 Mod 时有几百条。改为查表 | 否，与原版逐项比对 |
@@ -76,9 +80,9 @@ python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
 | `load_rest` | 启动和读档时主线程没有画面可做，却占满一个性能核反复查时间。改为没事就歇 0.2 毫秒 | 否 |
 | `sound_guard` | 声音设备没有运转时（例如熄屏后才启动游戏），地图上的音效停不下来，越积越多，几小时后占满一个核心。此时地图不再新建音效，设备一恢复就照常发声 | 否，只影响声音 |
 | `pace` | 1.5 秒无键鼠输入时，把 tick 内让渲染插队的间隔由 1 ms 放宽到 50 ms；有输入立即恢复 | 否，只改变出帧时机 |
-| `frame_pace` | 以最高速运行时给画面限帧：无操作约 20 帧/秒；有操作时取显示器刷新率和游戏设置里帧率上限的较低者。主循环照常运行，上一个 tick 一结束就发出下一个，不再等画面 | 否，只改变出帧时机 |
+| `frame_pace` | 以最高速运行时给画面限帧：无操作 8–20 帧/秒，并尽量在 tick 开头出帧，不耽误下一个 tick；有操作时取显示器刷新率和游戏设置里帧率上限的较低者。主循环照常运行，上一个 tick 一结束就发出下一个，不再等画面 | 否，只改变出帧时机 |
 | `gui_pace` | 以最高速运行时，界面控件的文字和数值不再每帧刷新：无操作时每 200 ms 一次，有操作时每 100 ms 一次，点击、按键或滚轮后 0.3 秒内每帧刷新。动画、提示框、地图标记不受影响 | 否，只影响显示 |
-| `map_pace` | 以最高速运行且镜头静止时，地图上的城市、前线部队、地表和补给箭头每 200 ms 更新一次；镜头移动、点击或按键时每帧更新。烟、尘和火此时约 0.1 秒走一步，无操作时 0.2 秒。镜头、舰船、车队、边界和动画始终逐帧 | 否，只影响显示 |
+| `map_pace` | 以最高速运行且镜头静止时，地图上的城市、前线部队、海战参战舰船、地表和补给箭头每 200 ms 更新一次，无操作时 400 ms；镜头移动、点击或按键时每帧更新。烟、尘和火此时约 0.1 秒走一步，无操作时 0.2 秒。镜头、舰船、车队、边界和动画始终逐帧 | 否，只影响显示 |
 | `gui_counts` | 给地图上的军队标记排序时，每支军队的单位每帧只数一次；显示舰队有几艘船时直接数，不再排好整张名单 | 否，只影响显示，与原版逐项比对 |
 | `hidden_routes` | 地图只显示本国部队的行军路线。别国部队中途改道时，不再为看不见的路线摆好船只、士兵和箭头 | 否，只影响显示 |
 | `yield` | 等待并行任务时改用不降低优先级的让出方式，避免主线程偶尔停住几毫秒；主线程等久了就小睡 50 µs，不再空转 | 否，只改变等待时长 |
@@ -97,11 +101,11 @@ python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
 | `V3PERF_PACE_MS=0..100` | 无操作时的间隔，`0` 关闭，默认 50 |
 | `V3PERF_ACTIVE_FPS=帧数` | 有操作时的帧率上限，代替游戏设置里的数字；`0` 关闭有操作时的限帧 |
 | `V3PERF_GUI_MS=0..1000` | 无操作时界面数值的刷新间隔，有操作时减半，`0` 关闭，默认 200 |
-| `V3PERF_MAP_MS=0..1000` | 镜头静止时地图内容的更新间隔，`0` 关闭（烟、尘和火也随之恢复逐帧），默认 200 |
+| `V3PERF_MAP_MS=0..1000` | 镜头静止时地图内容的更新间隔，无操作时加倍，`0` 关闭（烟、尘和火也随之恢复逐帧），默认 200 |
 | `V3PERF_PACE_ALWAYS=1` | 测速用：忽略键鼠输入 |
 | `V3PERF_SHADOW=N` | 每 N 次调用让原版同时计算并比对，日志中 `mismatched` 必须为 0。`V3PERF_SHADOW_ONLY=功能,功能` 只校验指定的功能，快得多 |
 | `V3PERF_FILES=文件` | `read_ahead` 的名单存到这里，不用默认位置。`bench.py` 按 Mod 组合各存一份，不会覆盖玩家自己的 |
-| `V3PERF_SPLIT=1` | 同一局里让原版与新代码轮流处理调用，分别计时（支持 `pop_set`、`dead_pop`、`after_order`、`day_lists`、`hidden_routes`、`migration_sort`、`migration_scan`、`migration_table`、`movement_predict`、`queue_valid`、`ship_usage`、`path_reach`、`supply_path`、`merge_order`、`route_memo`、`unit_supply`、`unit_count`、`naval`、`army_power`、`state_trades`、`substitution`、`pop_orders`、`votes`、`movement_support`、`hire_room`、`journal_find`、`script_checks`、`yield`，以及 `invest_parallel`、`order_memo`、`legitimacy`、`goods_pool`、`prestige_cost`、`pop_strength`、`sol_modifiers`、`unit_modifier`、`modifier_add`、`flag_strings`）；`db_access` 改为启动后测一次单次调用的耗时。`V3PERF_SPLIT=balance` 只轮换并行循环的分派方式，要同时设 `V3PERF_DIAG=1` 才会写进日志 |
+| `V3PERF_SPLIT=1` | 同一局里让原版与新代码轮流处理调用，分别计时（支持 `pop_set`、`dead_pop`、`goal_turns`、`objectives`、`communities`、`dependents`、`after_order`、`day_lists`、`hidden_routes`、`migration_sort`、`migration_scan`、`migration_table`、`movement_predict`、`queue_valid`、`ship_usage`、`path_reach`、`supply_path`、`merge_order`、`route_memo`、`unit_supply`、`unit_count`、`naval`、`army_power`、`state_trades`、`substitution`、`pop_orders`、`votes`、`movement_support`、`hire_room`、`journal_find`、`script_checks`、`yield`，以及 `invest_parallel`、`order_memo`、`legitimacy`、`goods_pool`、`prestige_cost`、`pop_strength`、`sol_modifiers`、`unit_modifier`、`modifier_add`、`flag_strings`）；`db_access` 改为启动后测一次单次调用的耗时。`V3PERF_SPLIT=balance` 只轮换并行循环的分派方式，要同时设 `V3PERF_DIAG=1` 才会写进日志 |
 | `V3PERF_DIAG=1` | 启用 `diag`。只计时，不启用热路径计数，对耗时没有可测的影响 |
 | `V3PERF_TEST_PORTRAIT=10:人物,人物…` | 测试用：从第 10 个 tick 起，每个 tick 替界面发一条肖像命令，人物填存档 `character_manager` 里的编号 |
 | `V3PERF_TEST_SAVE=N` | 测试用：每次自动存档前，先写 N 份玩家平时得到的那种二进制压缩存档（`played.v3`），并在日志里记录耗时 |
