@@ -12,6 +12,9 @@
 // here and how important is it, and neither depends on the states before. So the loop is rehearsed
 // first, every state on its own and on all threads, to collect these answers. Then the original loop
 // runs in the original order with the original random numbers and only looks them up.
+//
+// Whether a building may be queued hardly ever changes from one order to the next: only orders in the
+// same state region matter. These answers are kept until all countries have placed their orders.
 namespace v3mac::invest_parallel {
 namespace {
 
@@ -73,9 +76,24 @@ thread_local Rehearsal* replaying;  // of the building this thread is scoring
 thread_local Answer* recording;
 std::atomic<bool> active;           // only after an order: a full update has enough buildings to share out
 
+// Answers kept between orders. Threads share the table; a slot in use by another one is a miss.
+struct Kept {
+    std::atomic<bool> busy{false};
+    std::uint64_t round = 0, change = 0, valid = 0;
+    Order asked;
+};
+constexpr std::size_t kKept = 1 << 15;
+Kept kept[kKept];
+const void* (*lookup_state)(const void* ref);
+
+Kept& place(const Order& o) {
+    const auto hash = (reinterpret_cast<std::uintptr_t>(o.type) ^ std::uint64_t{o.state} << 40 ^ o.owner) * 0x9e3779b97f4a7c15u ^ (std::uint64_t{o.country} << 32 | o.owner_state) * 0xc2b2ae3d27d4eb4fu;
+    return kept[(hash ^ hash >> 31) * 0x9e3779b97f4a7c15u >> 49];
+}
+
 std::uint64_t shadow = 0;
 thread_local std::uint64_t turn = 0;
-std::atomic<std::uint64_t> passes, buildings, states, valid_hits, valid_misses, score_hits, score_misses, checked, mismatched;
+std::atomic<std::uint64_t> passes, buildings, states, valid_hits, valid_misses, valid_kept, score_hits, score_misses, checked, mismatched;
 Split split;
 
 void add(std::atomic<std::uint64_t>& counter, std::uint64_t n = 1) { if (counting()) counter.fetch_add(n, std::memory_order_relaxed); }
@@ -168,17 +186,44 @@ void on_choose(void* closure, const void* country) {
     native_choose(closure, country);
 }
 
+std::uint64_t still_valid(const Order& asked, const void* command) {
+    const auto round = order_memo::round();
+    if (!round) return native_check(command, nullptr);
+    const auto change = order_memo::change_near(lookup_state(&asked.state));
+    auto& slot = place(asked);
+    const bool ours = !slot.busy.exchange(true, std::memory_order_acquire);
+    if (ours && slot.round == round && slot.change == change && slot.asked == asked) {
+        const auto valid = slot.valid;
+        slot.busy.store(false, std::memory_order_release);
+        add(valid_kept);
+        if (check()) {
+            checked.fetch_add(1, std::memory_order_relaxed);
+            if (const auto expected = native_check(command, nullptr); expected != valid && mismatched.fetch_add(1, std::memory_order_relaxed) < 20)
+                log("invest_parallel MISMATCH kept state %u native=%llx ours=%llx", asked.state, expected, valid);
+        }
+        return valid;
+    }
+    if (ours) slot.busy.store(false, std::memory_order_release);
+    const auto valid = native_check(command, nullptr);
+    if (!slot.busy.exchange(true, std::memory_order_acquire)) {
+        slot.round = round;
+        slot.change = change;
+        slot.valid = valid;
+        slot.asked = asked;
+        slot.busy.store(false, std::memory_order_release);
+    }
+    return valid;
+}
+
 std::uint64_t on_check(const void* command, void* errors) {
     if (errors || (!recording && !replaying)) return native_check(command, errors);
     const Order asked(command);
     if (recording) {
-        const auto valid = native_check(command, errors);
-        if (!recording->checked && asked.state == recording->state) {
-            recording->asked = asked;
-            recording->valid = valid;
-            recording->checked = true;
-        }
-        return valid;
+        if (recording->checked || asked.state != recording->state) return native_check(command, errors);
+        recording->asked = asked;
+        recording->valid = still_valid(asked, command);
+        recording->checked = true;
+        return recording->valid;
     }
     const auto* answer = find(asked.state);
     if (!answer || !answer->checked || answer->asked != asked) {
@@ -234,6 +279,7 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
     };
     parallel::collect(symbols);
     symbols.push_back({"__ZNK7TPdxRefI8CCountryE6LookupEv", reinterpret_cast<void**>(&lookup_country)});
+    symbols.push_back({"__ZNK7TPdxRefI6CStateE6LookupEv", reinterpret_cast<void**>(&lookup_state)});
     hook("__ZN10CCountryAI39SetPotentialPrivateInvestmentPrioritiesE23ESpendingPriorityUpdate", on_prioritise, native_prioritise);
     hook("__ZN30SPotentialBuildingConstruction22UpdatePriorityAndStateERK21CJominiHistoricalDateRK20SAISpendingVariablesR12CCrudeRandom", on_update, native_update);
     hook("__ZZN30SPotentialBuildingConstruction22UpdatePriorityAndStateERK21CJominiHistoricalDateRK20SAISpendingVariablesR12CCrudeRandomENK3$_0clERK8CCountry", on_choose, native_choose);
@@ -242,8 +288,8 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
 }
 
 void report() {
-    log("invest_parallel passes=%llu buildings=%llu states=%llu valid hits=%llu misses=%llu score hits=%llu misses=%llu checked=%llu mismatched=%llu",
-        passes.load(), buildings.load(), states.load(), valid_hits.load(), valid_misses.load(), score_hits.load(), score_misses.load(), checked.load(), mismatched.load());
+    log("invest_parallel passes=%llu buildings=%llu states=%llu valid kept=%llu hits=%llu misses=%llu score hits=%llu misses=%llu checked=%llu mismatched=%llu",
+        passes.load(), buildings.load(), states.load(), valid_kept.load(), valid_hits.load(), valid_misses.load(), score_hits.load(), score_misses.load(), checked.load(), mismatched.load());
     split.report("invest_parallel");
 }
 

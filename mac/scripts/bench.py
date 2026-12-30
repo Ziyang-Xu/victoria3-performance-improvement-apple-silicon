@@ -117,6 +117,8 @@ def prepare(folder, save, user, content, autosave, changes=()):
             del data[key]
     settings.setdefault('game', {}).update(autosave=autosave, save_on_exit=False)
     settings.setdefault('Audio', {})['volume.bus:/'] = 0
+    # A pointer left at the edge of the screen would move the camera all the time.
+    settings.setdefault('System', {})['screen_edge_scroll_mode'] = 'screen_edge_scroll_mode_disabled'
     for change in changes:
         path, _, value = change.partition('=')
         section, _, key = path.partition('/')

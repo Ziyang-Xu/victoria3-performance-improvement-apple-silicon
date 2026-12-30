@@ -21,6 +21,7 @@ void report();
 void start();
 std::int64_t now();  // milliseconds
 bool idle();         // nobody has touched the keyboard or mouse for a while
+bool recently_pressed();  // a key, a mouse button or the wheel a moment ago; moving the mouse does not count
 bool racing();       // the game runs at the highest speed, not paused and not just loaded
 void sleep_until_tick_ends(std::int64_t rest);  // or for a short while, at most `rest` milliseconds
 void simulation_idle();  // called by the simulation when it has nothing left to do; wakes the main thread
@@ -85,6 +86,10 @@ void report();
 namespace v3mac::order_memo {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
+// While countries place their private orders: a number that changes when answers about construction may
+// change anywhere, and one that changes when something is queued in the region of a state. 0 otherwise.
+std::uint64_t round();
+std::uint64_t change_near(const void* state);
 }
 
 namespace v3mac::legitimacy {
@@ -159,6 +164,16 @@ void report();
 }
 
 namespace v3mac::migration_table {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
+namespace v3mac::map_pace {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
+namespace v3mac::gui_counts {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
 }

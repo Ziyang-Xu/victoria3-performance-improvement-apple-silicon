@@ -12,7 +12,7 @@ int main() {
 
     int a, b;
     Refresh r;
-    Frame f{&a, 10000, true, true, false};
+    Frame f{&a, 10000, false, true, false};
     CHECK(!r.keep(f, 200));  // never refreshed
     r.done(f);
     CHECK(r.keep(f, 200) && !r.keep(f, 0));
@@ -23,11 +23,12 @@ int main() {
     f.now -= 201;
     CHECK(!r.keep(f, 200));  // clock went back
     f.now += 2;
-    for (bool Frame::* flag : {&Frame::idle, &Frame::racing}) {
+    for (bool Frame::* flag : {&Frame::pressed, &Frame::racing}) {
         Frame g = f;
-        g.*flag = false;
+        g.*flag = !(g.*flag);
         CHECK(!r.keep(g, 200));
     }
+    CHECK(due(200, true) == 200 && due(200, false) == 100 && due(0, false) == 0);
     Frame g = f;
     g.changed = true;
     CHECK(!r.keep(g, 200));

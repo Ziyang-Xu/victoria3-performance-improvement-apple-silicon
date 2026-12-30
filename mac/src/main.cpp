@@ -31,7 +31,7 @@ Feature features[] = {
     {"goods_pool", goods_pool::collect, goods_pool::report},
     {"invest", invest::collect, invest::report},
     {"invest_parallel", invest_parallel::collect, invest_parallel::report},
-    {"order_memo", order_memo::collect, order_memo::report},
+    {"order_memo", order_memo::collect, order_memo::report},  // before queue_valid, which looks at who calls
     {"legitimacy", legitimacy::collect, legitimacy::report},
     {"migration_lookup", migration_lookup::collect, migration_lookup::report},
     {"profession_cap", profession_cap::collect, profession_cap::report},
@@ -63,6 +63,8 @@ Feature features[] = {
     {"pace", pace::collect, pace::report, pace::start},
     {"frame_pace", frame_pace::collect, frame_pace::report},  // these two need pace for its idle()
     {"gui_pace", gui_pace::collect, gui_pace::report},
+    {"map_pace", map_pace::collect, map_pace::report},
+    {"gui_counts", gui_counts::collect, gui_counts::report},
     {"yield", yield::collect, yield::report, yield::start},
     {"wake", wake::collect, wake::report, wake::start},
     {"portrait_test", portrait_test::collect, portrait_test::report, nullptr, "V3PERF_TEST_PORTRAIT"},

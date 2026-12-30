@@ -8,8 +8,9 @@
 
 // Once per frame the renderer takes the world lock and brings every bound text and number of the
 // interface up to date, while the simulation waits. Nobody can read numbers that change 20 times a
-// second: with nobody at the keyboard and the game running, most frames keep the previous ones.
-// Animations, tooltips, map markers and the 3D scene are not affected.
+// second, and at the highest speed a day takes about 100 ms: most frames keep the previous ones,
+// unless somebody has just clicked, typed or scrolled. Animations, tooltips, map markers and the 3D
+// scene are not affected.
 namespace v3mac::gui_pace {
 namespace {
 
@@ -38,8 +39,8 @@ void on_update(void* context) {
         keeping = true;
         return;
     }
-    const Frame frame{context, pace::now(), pace::idle(), pace::racing(), changed(context)};
-    if (multiplayer() || !refresh.keep(frame, milliseconds)) {
+    const Frame frame{context, pace::now(), pace::recently_pressed(), pace::racing(), changed(context)};
+    if (multiplayer() || !refresh.keep(frame, due(milliseconds, pace::idle()))) {
         update(context);
         refresh.done(frame);
         if (counting()) refreshed.fetch_add(1, std::memory_order_relaxed);

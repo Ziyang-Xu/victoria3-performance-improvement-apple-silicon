@@ -7,6 +7,7 @@ namespace v3mac::pace {
 
 inline constexpr int kDefault = 50, kMaximum = 100;
 inline constexpr double kActiveSeconds = 1.5;
+inline constexpr double kPressedSeconds = 0.3;
 inline constexpr int kSettledTicks = 16;            // four game days
 inline constexpr std::int64_t kBetweenTicks = 300;  // longer without a tick: paused, or a slow speed
 

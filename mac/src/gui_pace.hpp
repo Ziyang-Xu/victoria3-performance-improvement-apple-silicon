@@ -15,10 +15,13 @@ inline int interval(const char* text) {
     return *end ? kDefault : static_cast<int>(std::clamp(value, 0L, long{kMaximum}));
 }
 
+// Somebody at the mouse sees new numbers sooner, but no sooner than the days go by.
+inline int due(int interval, bool idle) { return idle ? interval : interval / 2; }
+
 struct Frame {
     const void* context;
     std::int64_t now;  // milliseconds
-    bool idle;         // no keyboard or mouse input for a while
+    bool pressed;      // a key, a mouse button or the wheel a moment ago
     bool racing;
     bool changed;      // the layout is to be rebuilt, or another widget has the focus
 };
@@ -26,7 +29,7 @@ struct Frame {
 class Refresh {
 public:
     bool keep(const Frame& f, int interval) const {
-        return context_ == f.context && f.idle && f.racing && !f.changed && f.now >= at_ && f.now - at_ < interval;
+        return context_ == f.context && !f.pressed && f.racing && !f.changed && f.now >= at_ && f.now - at_ < interval;
     }
     void done(const Frame& f) { context_ = f.context, at_ = f.now; }
 

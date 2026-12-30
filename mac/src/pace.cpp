@@ -20,7 +20,7 @@ namespace {
 
 constexpr std::uintptr_t kInterval = 0x106c71c1c;
 std::atomic<std::uint64_t> idle_polls, polls;
-std::atomic<bool> idle_now;
+std::atomic<bool> idle_now, pressed_now;
 int idle_ms = 0;  // 0: switched off
 
 using Tick = void (*)(void* state, int hours);
@@ -51,25 +51,33 @@ void on_tick(void* state, int hours) {
     between.inside += between.ended - began;
 }
 
+double seconds_since(CGEventType type) { return CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateCombinedSessionState, type); }
+
+bool pressed() {
+    for (const auto type : {kCGEventLeftMouseDown, kCGEventLeftMouseUp, kCGEventLeftMouseDragged, kCGEventRightMouseDown,
+                            kCGEventRightMouseUp, kCGEventRightMouseDragged, kCGEventScrollWheel, kCGEventKeyDown})
+        if (seconds_since(type) < kPressedSeconds) return true;
+    return false;
+}
+
 void* poll(void*) {
     pthread_setname_np("v3perf-pace");
     sleep(5);  // static initialisers of the game register this variable
     std::atomic_ref<int> interval(*at<int*>(kInterval));
     const int native = interval.load();
     const int idle = idle_ms;
-    if (native < 0 || native >= idle) {
-        log("pace inactive native=%d idle=%d", native, idle);
-        return nullptr;
-    }
+    const bool slower = native >= 0 && native < idle;
     const bool always = std::getenv("V3PERF_PACE_ALWAYS");  // benchmarks: ignore the person at the keyboard
-    log("pace native=%d ms idle=%d ms always=%d", native, idle, always);
+    log("pace native=%d ms idle=%d ms always=%d%s", native, idle, always, slower ? "" : " never idle");
     for (;;) {
-        const double since = always ? kActiveSeconds : CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateCombinedSessionState, kCGAnyInputEventType);
-        const int wanted = multiplayer() ? native : choose(since, native, idle);
-        idle_now.store(wanted == idle, std::memory_order_relaxed);
+        const double since = always ? kActiveSeconds : seconds_since(kCGAnyInputEventType);
+        const int wanted = !slower || multiplayer() ? native : choose(since, native, idle);
+        const bool nobody = slower && wanted == idle;
+        idle_now.store(nobody, std::memory_order_relaxed);
+        pressed_now.store(!nobody && !always && pressed(), std::memory_order_relaxed);
         if (interval.load(std::memory_order_relaxed) != wanted) interval.store(wanted, std::memory_order_relaxed);
         polls.fetch_add(1, std::memory_order_relaxed);
-        idle_polls.fetch_add(wanted == idle, std::memory_order_relaxed);
+        idle_polls.fetch_add(nobody, std::memory_order_relaxed);
         usleep(30000);
     }
 }
@@ -101,6 +109,7 @@ void sleep_until_tick_ends(std::int64_t rest) {
 void simulation_idle() { locked([] { ++rests; return pthread_cond_signal(&tick_ended); }); }
 int frame_interval() { return idle_ms; }
 bool idle() { return idle_now.load(std::memory_order_relaxed); }
+bool recently_pressed() { return pressed_now.load(std::memory_order_relaxed); }
 
 void report() {
     log("pace polls=%llu idle=%llu ticks=%llu inside=%.3f s between=%.3f s", polls.load(), idle_polls.load(), between.count, double(between.inside) / 1e9, double(between.gaps) / 1e9);
