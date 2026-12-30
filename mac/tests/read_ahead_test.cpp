@@ -26,7 +26,9 @@ int main() {
         std::vector<std::string> paths;
         std::vector<std::int64_t> sizes;
         for (std::size_t i = 0; i < count; ++i) {
-            paths.push_back(game + std::to_string(random() % 1000) + '/' + std::to_string(i) + (random() % 2 ? ".dds" : " x.txt"));
+            if (i && random() % 4 == 0) {  // the game came back to a file
+                paths.push_back(paths[random() % i]);
+            } else paths.push_back(game + std::to_string(random() % 1000) + '/' + std::to_string(i) + (random() % 2 ? ".dds" : " x.txt"));
             sizes.push_back(static_cast<std::int64_t>(random() % 5'000'000 + 1));
             text += std::to_string(sizes.back()) + '\t' + paths.back() + '\n';
             if (random() % 50 == 0) text += random() % 2 ? "nonsense\n" : "12a\t" + game + "b.dds\n";
@@ -46,7 +48,11 @@ int main() {
             const auto i = random() % count;
             const std::string path = random() % 10 ? paths[i] : game + "unknown";
             files.opened(path, Files::hash(path));
-            if (path == paths[i]) seen = std::max<std::size_t>(seen, i);
+            std::size_t nearest = 0, distance = count;
+            for (std::size_t j = 0; j < count; ++j)
+                if (const auto far = j > seen ? j - seen : seen - j; paths[j] == path && far < distance) nearest = j, distance = far;
+            seen = std::max(seen, nearest);
+            expect(files.seen() == seen, "seen");
             const auto j = random() % count;
             const auto turn = files.turn(j, window);
             const auto right = j + 64 < seen ? Files::Turn::skip
@@ -55,6 +61,13 @@ int main() {
             expect(turn == right, "turn");
         }
     }
+    v3mac::read_ahead::Notes notes;
+    const auto open = [&](const char* path, std::int64_t bytes) { notes.opened(path, Files::hash(path), bytes); return notes.entries().size(); };
+    expect(open("/a", 1000) == 1 && open("/a", 1000) == 1, "a file opened twice at once");
+    expect(open("/b", 299'999'000) == 2 && open("/a", 1000) == 2, "a file opened again soon");
+    expect(open("/c", 200'000'000) == 3 && open("/a", 1000) == 3 && open("/b", 299'999'000) == 3, "counted from the last opening");
+    expect(open("/d", 300'000'001) == 4 && open("/a", 1000) == 5 && open("/a", 1000) == 5, "a file opened again much later");
+    expect(notes.entries()[4].path == "/a" && notes.entries()[4].bytes == 1000, "its entry");
     Files files;
     expect(!files.read("") && !files.read("something else\n1\t/a/b\n") && !files.read(std::string(Files::kHead)), "unusable lists");
     files.opened("/a/b", Files::hash("/a/b"));

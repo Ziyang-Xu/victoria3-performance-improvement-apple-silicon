@@ -11,7 +11,6 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
-#include <unordered_set>
 
 // Starting the game reads some 40,000 files, most of them one after the other on one thread, which waits
 // for the disk each time. The files hardly change from one start to the next, so their names are noted,
@@ -35,11 +34,10 @@ struct Queue {
     std::atomic<std::size_t> next{0};
 };
 constexpr std::int64_t kSmall = 256 * 1024;
-Queue queues[] = {{true, 4, 3'000'000'000}, {false, 4, 700'000'000}};
+Queue queues[] = {{true, 4, 1'200'000'000}, {false, 4, 300'000'000}};
 std::atomic<std::uint64_t> read_files, read_bytes, late;
 std::mutex mutex;
-std::unordered_set<std::uint64_t> known;
-std::vector<std::string> order;
+Notes notes;
 
 void* reader(void* mine) {
     auto& queue = *static_cast<Queue*>(mine);
@@ -73,16 +71,12 @@ void* reader(void* mine) {
 }
 
 void write_list() {
-    std::vector<std::string> paths;
+    std::string text(Files::kHead);
+    std::size_t count;
     {
         const std::lock_guard lock(mutex);
-        paths = order;
-    }
-    std::string text(Files::kHead);
-    for (const auto& path : paths) {
-        struct stat info;
-        if (stat(path.c_str(), &info) || !S_ISREG(info.st_mode) || !info.st_size) continue;
-        text += std::to_string(info.st_size) + '\t' + path + '\n';
+        count = notes.entries().size();
+        for (const auto& entry : notes.entries()) text += std::to_string(entry.bytes) + '\t' + entry.path + '\n';
     }
     const auto fresh = list_path + '.' + std::to_string(getpid());
     FILE* out = std::fopen(fresh.c_str(), "w");
@@ -91,7 +85,7 @@ void write_list() {
         unlink(fresh.c_str());
         return log("read_ahead: cannot write %s: %s", list_path.c_str(), std::strerror(errno));
     }
-    log("read_ahead: noted %zu files", paths.size());
+    log("read_ahead: noted %zu files", count);
 }
 
 // Writes the list whenever the game has read many new files and then none for a while; a player may stay
@@ -104,7 +98,7 @@ void* keeper(void*) {
         std::size_t count;
         {
             const std::lock_guard lock(mutex);
-            count = order.size();
+            count = notes.entries().size();
         }
         quiet = count > last + 20 ? 0 : quiet + 5;
         last = count;
@@ -124,7 +118,7 @@ void begin() {
     if (!pthread_create(&thread, nullptr, keeper, nullptr)) pthread_detach(thread);
 }
 
-void note(const char* path) {
+void note(int file, const char* path) {
     const std::string_view name = path;
     // Before that, macOS is still loading the program itself from the same disk.
     if (now() == Phase::waiting && name.find("/common/defines") != name.npos) begin();
@@ -132,14 +126,16 @@ void note(const char* path) {
     const auto hash = Files::hash(name);
     files.opened(name, hash);
     if (!wanted(name)) return;
+    struct stat info;
+    if (fstat(file, &info) || !S_ISREG(info.st_mode) || !info.st_size) return;
     const std::lock_guard lock(mutex);
-    if (known.insert(hash).second) order.emplace_back(name);
+    notes.opened(name, hash, info.st_size);
 }
 
 void look(int file, const char* path, int flags) {
     if (file < 0 || now() == Phase::off || now() == Phase::over || (flags & (O_ACCMODE | O_DIRECTORY)) != O_RDONLY) return;
     const int saved = errno;
-    note(path);
+    note(file, path);
     errno = saved;
 }
 

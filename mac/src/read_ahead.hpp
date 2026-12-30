@@ -7,6 +7,7 @@
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace v3mac::read_ahead {
@@ -24,7 +25,8 @@ inline bool wanted(std::string_view path) {
     return true;
 }
 
-// The files of the last start in the order they were opened. `seen` is how far this start has come.
+// The files of the last start in the order they were opened. A file is in the list again if the game came
+// back to it much later. `seen` is how far this start has come.
 class Files {
 public:
     struct File {
@@ -71,12 +73,12 @@ public:
 
     void opened(std::string_view path, std::uint64_t hashed) {
         if (slots_.empty()) return;
+        std::size_t now = seen_.load(std::memory_order_relaxed), nearest = 0, distance = files_.size();
         for (auto slot = hashed & (slots_.size() - 1); const auto entry = slots_[slot]; slot = (slot + 1) & (slots_.size() - 1)) {
-            if (files_[entry - 1].path != path) continue;
-            std::size_t now = seen_.load(std::memory_order_relaxed);
-            while (now < entry - 1 && !seen_.compare_exchange_weak(now, entry - 1, std::memory_order_relaxed)) {}
-            return;
+            const std::size_t i = entry - 1, far = i > now ? i - now : now - i;
+            if (far < distance && files_[i].path == path) nearest = i, distance = far;
         }
+        while (now < nearest && !seen_.compare_exchange_weak(now, nearest, std::memory_order_relaxed)) {}
     }
 
     enum class Turn { wait, take, skip };
@@ -90,6 +92,8 @@ public:
     std::size_t size() const { return files_.size(); }
     std::int64_t total() const { return total_; }
     const File& operator[](std::size_t i) const { return files_[i]; }
+
+    std::size_t seen() const { return seen_.load(std::memory_order_relaxed); }
 
     static std::uint64_t hash(std::string_view s) {
         std::uint64_t h = s.size() * 0x9e3779b97f4a7c15u;
@@ -110,6 +114,33 @@ private:
     std::vector<std::uint32_t> slots_;
     std::int64_t total_ = 0;
     std::atomic<std::size_t> seen_{0};
+};
+
+// The list for the next start. macOS forgets file contents within seconds when memory is short, so a file
+// that is opened again after `kForgotten` bytes of others has to be read ahead again.
+class Notes {
+public:
+    static constexpr std::int64_t kForgotten = 300'000'000;
+    struct Entry {
+        std::string path;
+        std::int64_t bytes;
+    };
+
+    void opened(std::string_view path, std::uint64_t hashed, std::int64_t bytes) {
+        const auto [at, fresh] = last_.try_emplace(hashed, position_);
+        if (fresh || position_ - at->second > kForgotten) {
+            entries_.push_back({std::string(path), bytes});
+            position_ += bytes;
+        }
+        at->second = position_;
+    }
+
+    const std::vector<Entry>& entries() const { return entries_; }
+
+private:
+    std::unordered_map<std::uint64_t, std::int64_t> last_;
+    std::vector<Entry> entries_;
+    std::int64_t position_ = 0;
 };
 
 } // namespace v3mac::read_ahead
