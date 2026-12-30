@@ -16,9 +16,10 @@ using Picture = void (*)(void* idler);
 Picture target, native;
 std::atomic<std::uint64_t> drawn, skipped;
 
-constexpr std::size_t kApplication = 0x28, kStep = 0x4c0;  // seconds since the last pass of the loop
+constexpr std::size_t kApplication = 0x28, kStep = 0x4c0, kFrame = 0x4c8;  // seconds since the last pass of the loop; its number
 
 double& step(void* idler) { return *reinterpret_cast<double*>(read<char*>(idler, kApplication) + kStep); }
+std::uint64_t& frame(void* idler) { return *reinterpret_cast<std::uint64_t*>(read<char*>(idler, kApplication) + kFrame); }
 
 void on_picture(void* idler) {
     static std::int64_t last = 0;  // main thread only
@@ -27,6 +28,9 @@ void on_picture(void* idler) {
     if (!multiplayer() && pace::idle() && pace::racing()) {
         if (const auto rest = pace::rest(start, last, pace::frame_interval())) {
             missed += step(idler);
+            // Pictures must follow each other in number, or the map takes this for a pause and
+            // colours every province again, with the world locked.
+            --frame(idler);
             if (counting()) skipped.fetch_add(1, std::memory_order_relaxed);
             return pace::sleep_until_tick_ends(rest);
         }

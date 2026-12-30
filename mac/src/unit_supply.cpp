@@ -1,6 +1,7 @@
 #include "unit_supply.hpp"
 #include "features.hpp"
 #include "fixed.hpp"
+#include "goods_pool.hpp"
 #include "read.hpp"
 #include "runtime.hpp"
 #include "split.hpp"
@@ -15,53 +16,7 @@
 namespace v3mac::unit_supply {
 namespace {
 
-struct Allocator {
-    virtual ~Allocator();  // two slots
-    virtual void* allocate(std::size_t bytes, std::size_t alignment) = 0;
-    virtual void release(void* pointer) = 0;
-};
-struct Pool {  // CGoodsPool
-    const void* table;
-    std::int64_t* amounts;
-    std::int32_t capacity, count;
-    Allocator* allocator;
-    std::uint64_t bits[2];
-    void* prestige;  // sorted by good, 0x20 bytes each
-    std::int32_t prestige_capacity, prestige_count;
-    Allocator* prestige_allocator;
-    std::int32_t behaviour;
-
-    Pool() = default;
-    Pool(Pool&& other) : Pool(other, 0) { other.forget(); }
-    Pool& operator=(Pool&&) = delete;
-    ~Pool() { drop(); }
-    // As the game creates it, with the same table and allocators.
-    static Pool empty_like(const Pool& other) {
-        Pool result(other, 0);
-        result.forget();
-        result.behaviour = 0;
-        return result;
-    }
-    void drop() {
-        if (prestige) prestige_allocator->release(prestige);
-        if (amounts) allocator->release(amounts);
-        prestige = nullptr;
-        amounts = nullptr;
-    }
-
-private:
-    Pool(const Pool& o, int)
-        : table(o.table), amounts(o.amounts), capacity(o.capacity), count(o.count), allocator(o.allocator), bits{o.bits[0], o.bits[1]},
-          prestige(o.prestige), prestige_capacity(o.prestige_capacity), prestige_count(o.prestige_count),
-          prestige_allocator(o.prestige_allocator), behaviour(o.behaviour) {}
-    void forget() {
-        amounts = nullptr;
-        prestige = nullptr;
-        capacity = count = prestige_capacity = prestige_count = 0;
-        bits[0] = bits[1] = 0;
-    }
-};
-static_assert(sizeof(Pool) == 0x50);
+using goods_pool::Pool;
 
 using Base = Pool (*)(const void* formation, const void* options, std::int32_t assumption);
 using OfUnit = Pool (*)(const void* formation, const void* unit, const void* options, const void* goods, std::int64_t strength);

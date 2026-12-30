@@ -30,4 +30,7 @@ inline I div(I a, I b) {
     return wrap_add(wrap_add(wrap_mul(whole, kOne), left * kOne / b), rest * kOne / b);
 }
 
+// CFixedPoint::GetRounded64: half away from zero.
+inline I rounded(I a) { return a >= 0 ? static_cast<I>((static_cast<U>(a) + 50000) / 100000) : -static_cast<I>((50000 - static_cast<U>(a)) / 100000); }
+
 } // namespace v3mac::fixed

@@ -24,20 +24,30 @@ python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
 |---|---|---|
 | `ship_queue` | 造船队列判重由 O(n²) 改为 O(n)，同一次刷新内复用计划，按商品合并累加，全国舰船的维护需求只统计一次 | 否，与原版逐项比对 |
 | `invest` | 自治投资评分期间，与候选建筑无关的四个查询每轮只算一次 | 否，与原版逐项比对 |
+| `invest_parallel` | 每下一笔私人投资，都要给全国各州重新打分，原版只用一个线程。改为先由所有核心一起算好，再按原来的顺序和随机数取用 | 否，与原版逐项比对 |
+| `order_memo` | 各国逐笔下投资订单期间，同一个州的建造效率只算一次 | 否，与原版逐项比对 |
 | `goods` | 读取商品数量时直接看位图，不再每次查询商品数据库 | 否，与原版逐项比对 |
+| `goods_pool` | 商品表相加、相减、按比例累加时直接按位图逐个处理，不再每种商品查一次表 | 否，与原版逐项比对 |
+| `prestige_cost` | 计算特色商品占成本的比例时，不再为每种商品重新扫一遍明细 | 否，与原版逐项比对 |
 | `migration_lookup` | 移民计算查一个文化的数值时，不再复制整张表 | 否，与原版逐项比对 |
 | `profession_cap` | 缓存职业人数上限的对数计算 | 否，与原版逐项比对 |
 | `pop_set` | 从利益集团和政治运动里移除人口时，用向量指令查找，不再逐个比较 | 否，与原版逐项比对 |
 | `dead_pop` | 人口合并后要从国家和文化的名单里除名，用向量指令查找，不再逐个比较 | 否，与原版逐项比对 |
+| `pop_strength` | 汇总利益集团的政治力量时，没有人支持该集团的人口立即跳过（约六成） | 否，与原版逐项比对 |
+| `sol_modifiers` | 计算人口生活水平时，不再让所有核心争抢同一个引用计数 | 否，与原版逐项比对 |
 | `migration_sort` | 移民目标州排序时，每个州只评分一次 | 否，与原版逐项比对 |
 | `migration_scan` | 给每个目标州挑选移民时，不再每次从头检查全州人口，每个文化只筛选一次 | 否，与原版逐项比对 |
+| `legitimacy` | 每天要为每个国家重算一次政府合法性，原版逐国计算。改为所有核心一起算，再按原来的顺序写入 | 否，与原版逐项比对 |
 | `movement_predict` | 判断新政治运动的支持率是否达标时，从影响最大的人口算起，结论已定就停 | 否，与原版逐项比对 |
 | `queue_valid` | 每次下单后重新校验建造队列时，边校验边维护“每州每种建筑的有效订单数”，不再逐单重数 | 否，与原版逐项比对 |
-| `db_access` | 读取商品、人口类型、建筑等 16 个数据库时，只查一次当前事务层，不再查四次 | 否，返回同一个地址，与原版逐项比对 |
+| `db_access` | 读取商品、人口类型、建筑等 20 个数据库时，只查一次当前事务层，不再查四次 | 否，返回同一个地址，与原版逐项比对 |
 | `ship_usage` | 顶栏“造船用量”刷新时，全国舰船只统计一次，不再为队列里的每支运输船队重数一遍 | 否，只影响显示，与原版逐项比对 |
 | `path_reach` | AI 评估登陆和部署要查补给路线和行军路线，多数目的地根本去不了。先从目的地反向看几步，断定走不通就不再搜遍全图 | 否，只提前得出同样的“走不通”，与原版逐项比对 |
 | `route_memo` | AI 的同一个目标在一次思考里反复查同一条补给路线，只搜一次 | 否，与原版逐项比对 |
 | `unit_supply` | 计算军队补给需求时，同一支部队里相同的单位只算一次，再乘以数量 | 否，与原版逐项比对 |
+| `unit_modifier` | 计算部队的攻防等数值时，不再顺带生成没人看的说明文字 | 否，与原版逐项比对 |
+| `modifier_add` | 合并各项加成时，不再逐格判断，清空和累加都按整块处理 | 否，与原版逐项比对 |
+| `flag_strings` | 查标记对应的文字时不再取全局锁 | 否，与原版逐项比对 |
 | `unit_count` | 统计征召兵实力时，每支部队只点一次名，不再为每个兵种各点一遍 | 否，与原版逐项比对 |
 | `state_trades` | 各州选择贸易时，每个国家禁止哪些商品只查一次条约；试算收入时不再复制整套商品表 | 否，与原版逐项比对 |
 | `substitution` | 预测替代消费时只取该需求用到的几种商品，不再每次复制整张供给表 | 否，与原版逐项比对 |
@@ -62,7 +72,7 @@ python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
 | `V3PERF_GUI_MS=0..1000` | 无操作时界面数值的刷新间隔，`0` 关闭，默认 200 |
 | `V3PERF_PACE_ALWAYS=1` | 测速用：忽略键鼠输入 |
 | `V3PERF_SHADOW=N` | 每 N 次调用让原版同时计算并比对，日志中 `mismatched` 必须为 0。`V3PERF_SHADOW_ONLY=功能,功能` 只校验指定的功能，快得多 |
-| `V3PERF_SPLIT=1` | 同一局里让原版与新代码轮流处理调用，分别计时（支持 `pop_set`、`migration_sort`、`migration_scan`、`movement_predict`、`queue_valid`、`ship_usage`、`path_reach`、`route_memo`、`unit_supply`、`unit_count`、`state_trades`、`substitution`、`yield`）；`db_access` 改为启动后测一次单次调用的耗时 |
+| `V3PERF_SPLIT=1` | 同一局里让原版与新代码轮流处理调用，分别计时（支持 `pop_set`、`migration_sort`、`migration_scan`、`movement_predict`、`queue_valid`、`ship_usage`、`path_reach`、`route_memo`、`unit_supply`、`unit_count`、`state_trades`、`substitution`、`yield`，以及 `invest_parallel`、`order_memo`、`legitimacy`、`goods_pool`、`prestige_cost`、`pop_strength`、`sol_modifiers`、`unit_modifier`、`modifier_add`、`flag_strings`）；`db_access` 改为启动后测一次单次调用的耗时 |
 | `V3PERF_DIAG=1` | 启用 `diag` |
 | `V3PERF_TEST_PORTRAIT=10:人物,人物…` | 测试用：从第 10 个 tick 起，每个 tick 替界面发一条肖像命令，人物填存档 `character_manager` 里的编号 |
 | `V3PERF_TEST_SAVE=N` | 测试用：每次自动存档前，先写 N 份玩家平时得到的那种二进制压缩存档（`played.v3`），并在日志里记录耗时 |
@@ -99,6 +109,7 @@ python3 mac/scripts/ab.py 场景 --rounds 3 native old:V3PERF_OFF=pop_set new:V3
 - **照抄字段读取时注意前变址**：`ldr x8, [x0, #8]!` 会同时改写 `x0`，后面的虚调用对象是 `+8` 处的子对象。漏掉它会调到别的虚函数。
 - **返回值只用来和门槛比较时，不必算出精确值**：先看调用处怎么用，再决定能否用上下界提前结束，见 `movement_predict.hpp`。
 - **不能让主循环整体睡眠来限帧**：下一个 tick 的命令由主循环每圈发出（`PostPartialDailyTickCommand`）。在画面函数里等满 50 ms，模拟就被锁成每 50 ms 一个 tick。只跳过画面、让循环继续转才对，见 `frame_pace.cpp`。
+- **跳过画面还要扣掉帧编号**：地图更新靠 `app+0x4c8`（圈数）判断自己有没有被中断过，编号不连续就把所有省份的颜色重涂一遍，而且是在持有世界锁时。跳过一圈就减一，让相邻两次画面的编号仍然相连。
 - **跳过画面要补时间**：动画按 `app+0x4c0`（距上一圈的秒数）推进。跳过的时间累加到下一次画面，画完再还原，因为音乐每圈都用它。
 - **`sched_yield` 在 macOS 上会降低优先级**：同一个核上有别的线程要跑时，调用者的优先级最长被压低 10 ms。`mac/scripts/yield_latency.c` 可以测出差别：12 个线程抢 10 个核时，超过 95% 的时间花在 1 ms 以上的停顿里，换成 `thread_switch(MACH_PORT_NULL, SWITCH_OPTION_NONE, 0)` 不到 1%。线程数不超过核数时差别不稳定。系统函数用 `__DATA,__interpose` 替换，不必改写代码，见 `yield.cpp`。
 - **采样会放大空转等待**：`sample` 反复暂停整个进程，正在互相等待的线程看上去等得更久。主线程等地图任务，采样显示占 15.5%，直接计时只有约 2%。看到大块的 `swtch_pri` 或锁等待，先用计时核实再动手。
@@ -107,6 +118,9 @@ python3 mac/scripts/ab.py 场景 --rounds 3 native old:V3PERF_OFF=pop_set new:V3
 - **不要覆盖正在被游戏映射的 dylib**。启动器和 `bench.py` 都先复制一份再注入。
 - **找热点先用 `diag` 看单 tick 最坏值**，再对准那几天用 `bench.py --start … --sample` 采样。平均采样漏掉过占一半时间的投资尖峰。
 - **评分类只读阶段用 `frozen_memo.hpp` 做共享记忆**：每个阶段一个代号，槽位每代只认领一次，阶段重叠时自动停用。
+- **不要按原始字节比较或散列游戏的结构体**。字段之间的空隙没有初始化，内容每次都不同：`invest_parallel` 按字节比较订单时几乎从不命中，改为逐个比较有意义的字段后命中率为 99%。
+- **只读锁也会抢**。多个线程同时取同一把读写锁的读锁，都要改写锁上的计数，等于互相排队。数据启动后不再变时，用一次原子读取代替，见 `token_write.cpp` 和 `flag_strings.cpp`。共享对象的引用计数同理，见 `sol_modifiers.cpp`。
+- **并行任务里省下的时间要打折**。一段代码若分散在 10 个线程里，单线程占比减少 7%，整局大约只快 1%；同样的占比若在模拟线程上，则全额计入。选热点时先看它在哪个线程上，见 `diag`。
 - **VC 读档时偶尔崩溃，与补丁无关**。载入画面随机显示一条概念说明，Victorian Century 的“印度次大陆”说明引用了州名（`GetStateRegion`），此时还没有游戏状态，于是访问空指针。`error.log` 末尾是 `GameStateAccess._Value != EGameStateAccess::Uninitialized`。约 160 次启动遇到一次，重新读档即可；`ab.py` 遇到时会自动重跑一次。
 - **原版退出时会以 -11 结束**（`mutex lock failed`），与补丁无关。判断成败看目标日期和存档。
 - **`-debug_mode` 的自动存档是明文** `SAV0100`，不是 ZIP。玩家平时得到的是二进制压缩存档，要测它的耗时和内容，用 `V3PERF_TEST_SAVE`。

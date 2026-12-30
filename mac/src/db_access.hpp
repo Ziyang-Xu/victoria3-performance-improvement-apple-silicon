@@ -1,9 +1,11 @@
 #pragma once
 // NPdxTransactions::CTransactionResource<unique_ptr<Database>>: one optional pointer per transaction
-// level. Free of game dependencies.
+// level.
 #include "read.hpp"
+#include "runtime.hpp"
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace v3mac::db_access {
 
@@ -25,5 +27,10 @@ struct Goods {
     std::int32_t count() const { return read<std::int32_t>(self, 0xbc); }
     const void* operator[](std::int32_t i) const { return read<const void* const*>(self, 0xb0)[i]; }
 };
+
+// The goods of the running game, for other features. Their collect() has to call want_goods().
+void want_goods(std::vector<Symbol>& symbols);
+Goods goods();  // not usable() when only the game can tell
+const void* database(void* resource);  // the same for any database; null when only the game can tell
 
 } // namespace v3mac::db_access

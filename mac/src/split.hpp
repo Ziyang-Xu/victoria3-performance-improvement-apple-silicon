@@ -40,9 +40,13 @@ private:
 
     template<class Call>
     static void time(Side& side, std::uint64_t work, Call& call) {
+        const bool outer = timing;
+        timing = true;  // counters inside would be timed too
         const auto begin = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
         call();
-        side.ns.fetch_add(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - begin, std::memory_order_relaxed);
+        const auto end = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+        timing = outer;
+        side.ns.fetch_add(end - begin, std::memory_order_relaxed);
         side.calls.fetch_add(1, std::memory_order_relaxed);
         side.work.fetch_add(work, std::memory_order_relaxed);
     }

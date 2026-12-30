@@ -27,6 +27,8 @@ constexpr const char* kNames[] = {
     V3_DATABASE("17CReligionDataBase"), V3_DATABASE("17CIdeologyDataBase"), V3_DATABASE("25CStrategicRegionsDatabase"),
     V3_DATABASE("24CCountryCreationDatabase"), V3_DATABASE("25CInterestTierTypeDatabase"),
     V3_DATABASE("28CStateRegionTemplateDatabase"), V3_DATABASE("25CPrestigeGoodTypeDatabase"),
+    V3_DATABASE("19CAIStrategyDataBase"), V3_DATABASE("26CCountryDefinitionDatabase"), V3_DATABASE("25CAcceptanceStatusDatabase"),
+    "__ZN16NPdxTransactions20CTransactionResourceINSt3__110unique_ptrIN15NJominiModifier31CModifierTypeDefinitionDatabaseENS1_14default_deleteIS4_EEEEE18AccessOrSetEmplaceIJEEERS7_DpOT_",
 };
 #undef V3_DATABASE
 constexpr std::size_t kCount = std::size(kNames);
@@ -49,6 +51,21 @@ std::int32_t level() {
     return *address;
 }
 
+} // namespace
+
+const void* database(void* resource) {
+    void* place = multiplayer() ? nullptr : existing(resource, level());
+    return place ? read<const void*>(place, 0) : nullptr;
+}
+
+Goods goods() { return {database(at<void*>(0x106c6cf10))}; }
+
+void want_goods(std::vector<Symbol>& symbols) {
+    symbols.push_back({"__ZN16NPdxTransactions34AccessCurrentTransactionScopeIndexEv", reinterpret_cast<void**>(&current_level)});
+}
+
+namespace {
+
 template<class Result, class Native>
 Result verified(std::size_t which, bool ours, Result result, Native again) {
     auto& c = counters[which];
@@ -66,11 +83,6 @@ void* on_access(void* resource) {
     void* place = multiplayer() ? nullptr : existing(resource, level());
     if (count) [[unlikely]] return verified(I, place, place ? place : native[I](resource), [&] { return native[I](resource); });
     return place ? place : native[I](resource);
-}
-
-Goods goods() {
-    void* place = multiplayer() ? nullptr : existing(at<void*>(0x106c6cf10), level());
-    return {place ? read<const void*>(place, 0) : nullptr};
 }
 
 const void* on_from_index(int index) {
@@ -112,7 +124,7 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
     const char* every = std::getenv("V3PERF_SHADOW");
     shadow = every ? std::strtoull(every, nullptr, 10) : 0;
     count = counting() && !Split::on();
-    symbols.push_back({"__ZN16NPdxTransactions34AccessCurrentTransactionScopeIndexEv", reinterpret_cast<void**>(&current_level)});
+    want_goods(symbols);
     symbols.push_back({"__ZN10CGoodsPool14GoodsFromIndexEi", reinterpret_cast<void**>(&from_index_target)});
     symbols.push_back({"__ZN10CGoodsPool17IsValidGoodsIndexEi", reinterpret_cast<void**>(&is_index_target)});
     hooks.push_back({&from_index_target, reinterpret_cast<void*>(on_from_index), reinterpret_cast<void**>(&native_from_index)});

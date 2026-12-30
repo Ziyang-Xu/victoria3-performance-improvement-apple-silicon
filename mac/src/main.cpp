@@ -24,7 +24,14 @@ struct Feature {
 Feature features[] = {
     {"ship_queue", ship_queue::collect, ship_queue::report},
     {"goods", goods::collect, goods::report},
+    {"prestige_cost", prestige_cost::collect, prestige_cost::report},
+    {"sol_modifiers", sol_modifiers::collect, sol_modifiers::report},
+    {"pop_strength", pop_strength::collect, pop_strength::report},
+    {"goods_pool", goods_pool::collect, goods_pool::report},
     {"invest", invest::collect, invest::report},
+    {"invest_parallel", invest_parallel::collect, invest_parallel::report},
+    {"order_memo", order_memo::collect, order_memo::report},
+    {"legitimacy", legitimacy::collect, legitimacy::report},
     {"migration_lookup", migration_lookup::collect, migration_lookup::report},
     {"profession_cap", profession_cap::collect, profession_cap::report},
     {"unit_number", unit_number::collect, unit_number::report},
@@ -39,6 +46,9 @@ Feature features[] = {
     {"path_reach", path_reach::collect, path_reach::report},
     {"route_memo", route_memo::collect, route_memo::report},
     {"unit_supply", unit_supply::collect, unit_supply::report},
+    {"unit_modifier", unit_modifier::collect, unit_modifier::report},
+    {"modifier_add", modifier_add::collect, modifier_add::report},
+    {"flag_strings", flag_strings::collect, flag_strings::report},
     {"unit_count", unit_count::collect, unit_count::report},
     {"state_trades", state_trades::collect, state_trades::report},
     {"substitution", substitution::collect, substitution::report},
@@ -75,7 +85,7 @@ __attribute__((constructor)) void start() {
     std::vector<Symbol> symbols;
     std::vector<Hook> hooks;
     std::string names;
-    counting();  // decided before the loop below edits the environment
+    decide_counting();  // before the loop below edits the environment
     const char* every = std::getenv("V3PERF_SHADOW");
     const std::string shadow = every ? every : "";
     for (auto& f : features) {

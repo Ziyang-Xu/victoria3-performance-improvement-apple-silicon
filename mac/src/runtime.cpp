@@ -237,10 +237,9 @@ void log(const char* format, ...) {
     pthread_mutex_unlock(&mutex);
 }
 
-bool counting() {
-    static const bool value = std::getenv("V3PERF_SHADOW") || std::getenv("V3PERF_DIAG") || std::getenv("V3PERF_SPLIT");
-    return value;
-}
+bool counters = false;
+thread_local bool timing = false;
+void decide_counting() { counters = std::getenv("V3PERF_SHADOW") || std::getenv("V3PERF_DIAG") || std::getenv("V3PERF_SPLIT"); }
 
 bool listed(const char* variable, std::string_view name, bool unset) {
     const char* text = std::getenv(variable);
