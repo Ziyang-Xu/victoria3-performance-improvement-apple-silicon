@@ -106,6 +106,15 @@ def memory(pid):
     return {k: round(v) for k, v in kinds.items()}
 
 
+def quiet_library():
+    """See quiet.m: the game neither comes to the front nor shows its window."""
+    source, library = Path(__file__).with_name('quiet.m'), LOCAL / 'quiet.dylib'
+    if not library.exists() or library.stat().st_mtime < source.stat().st_mtime:
+        subprocess.run(['clang', '-dynamiclib', '-arch', 'arm64', '-fobjc-arc', '-framework', 'AppKit',
+                        '-o', library, source], check=True)
+    return library
+
+
 def prepare(folder, save, user, content, autosave, changes=()):
     folder.mkdir(parents=True)
     (folder / 'save games').mkdir()
@@ -143,6 +152,7 @@ def main():
     p.add_argument('--set', action='append', default=[], metavar='SECTION/KEY=JSON',
                    help='change a value of pdx_settings.json for this run, e.g. Graphics/texture_streaming=true')
     p.add_argument('--sample', type=int, default=0, help='profile this many seconds inside the window')
+    p.add_argument('--show', action='store_true', help='show the window, in the display mode of the settings')
     p.add_argument('--timeout', type=int, default=1500)
     p.add_argument('--autosave', default='halfyear')
     p.add_argument('--start', help='first measured date (Y.M.D) instead of the first of the next month')
@@ -164,17 +174,21 @@ def main():
     folder = LOCAL / 'runs' / f'{o.name}_{dt.datetime.now():%m%d_%H%M%S}'
     content = json.loads((o.content or o.user / 'content_load.json').read_text('utf-8-sig'))
     mods = playset(content, o.save)
-    prepare(folder, o.save and o.save.resolve(strict=True), o.user, content, o.autosave, o.set)
+    window = [] if o.show else ['Graphics/display_mode="windowed"', 'Graphics/windowed_width=1280', 'Graphics/windowed_height=800']
+    prepare(folder, o.save and o.save.resolve(strict=True), o.user, content, o.autosave, [*window, *o.set])
 
     exe = o.game / 'binaries/victoria3.app/Contents/MacOS/victoria3'
     env = {k: v for k, v in os.environ.items() if not k.startswith(('DYLD_', 'V3PERF_', 'MIMALLOC_'))}
     env.update(SteamAppId='529340', SteamGameId='529340')
     env.update(e.split('=', 1) for e in o.env)
+    libraries = [] if o.show else [str(quiet_library())]
     if o.dylib:
         # Rebuilding must not touch code mapped by a running game.
         shutil.copyfile(o.dylib, folder / o.dylib.name)
-        env['DYLD_INSERT_LIBRARIES'] = str(folder / o.dylib.name)
+        libraries.insert(0, str(folder / o.dylib.name))
         env['V3PERF_LOG'] = str(folder / 'v3perf.log')
+    if libraries:
+        env['DYLD_INSERT_LIBRARIES'] = ':'.join(libraries)
     args = [str(exe), f'-userdir={folder}', '-debug_mode', '-handsoff', f'-run_until={until}',
             *(['-loadsave=input'] if o.save else []), '-no_notifications', '-no_crash_reporter', '-only_log_asserts',
             '-noaudio', '-nofilewatcher', *o.arg]
