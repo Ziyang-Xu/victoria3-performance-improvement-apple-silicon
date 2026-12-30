@@ -114,7 +114,10 @@ bool find(void* finder, Path& path) {
         });
         if (failed) return false;
     }
+    const auto *given_from = path.from.node, *given_to = path.to.node;
+    path.from.node = from.at, path.to.node = to.at;  // supply_path needs them, and the game would look them up again
     const bool result = native(finder, path);
+    if (!result) path.from.node = given_from, path.to.node = given_to;
     if (counting()) (result ? mixed.found : mixed.missed).fetch_add(1, std::memory_order_relaxed);
     return result;
 }

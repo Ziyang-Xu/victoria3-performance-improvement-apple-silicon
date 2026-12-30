@@ -73,6 +73,11 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
 }
 
+namespace v3mac::merge_order {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
 namespace v3mac::hire_room {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
@@ -251,6 +256,11 @@ void report();
 }
 
 namespace v3mac::unit_modifier {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
+namespace v3mac::supply_path {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
 }

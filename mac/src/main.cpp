@@ -30,6 +30,7 @@ Feature features[] = {
     {"pop_strength", pop_strength::collect, pop_strength::report},
     {"votes", votes::collect, votes::report},
     {"movement_support", movement_support::collect, movement_support::report},
+    {"merge_order", merge_order::collect, merge_order::report},
     {"hire_room", hire_room::collect, hire_room::report},
     {"goods_pool", goods_pool::collect, goods_pool::report},
     {"journal_find", journal_find::collect, journal_find::report},  // before invest, which keeps its answers
@@ -49,6 +50,7 @@ Feature features[] = {
     {"queue_valid", queue_valid::collect, queue_valid::report},
     {"db_access", db_access::collect, db_access::report},
     {"ship_usage", ship_usage::collect, ship_usage::report},
+    {"supply_path", supply_path::collect, supply_path::report},  // path_reach looks first
     {"path_reach", path_reach::collect, path_reach::report},
     {"route_memo", route_memo::collect, route_memo::report},
     {"pop_orders", pop_orders::collect, pop_orders::report},
