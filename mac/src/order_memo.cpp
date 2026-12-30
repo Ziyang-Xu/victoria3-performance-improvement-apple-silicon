@@ -1,10 +1,13 @@
 #include "features.hpp"
 #include "fixed.hpp"
+#include "goods_pool.hpp"
 #include "read.hpp"
 #include "runtime.hpp"
 #include "split.hpp"
 #include <atomic>
 #include <cstdlib>
+#include <optional>
+#include <vector>
 
 // Countries place their private investments one order at a time, and after every order the game works
 // out everything about their construction again: how efficiently each state builds, what a point of
@@ -24,7 +27,9 @@ using Create = void* (*)(void* manager, void* state, const void* type);
 using Cost = std::int64_t (*)(const void* country, std::int64_t points, std::int64_t used);
 using Validate = std::uint32_t (*)(const void* order, int valid_levels, int limit, void* errors);
 using Append = void* (*)(void* orders, const void* owner, void* state, const void* type, int strategy);
-void *task_at, *efficiency_at, *privatize_at, *create_at, *cost_at, *validate_at, *append_at;
+struct Prediction { goods_pool::Pool used, made, in_use; };  // SPredictedConstructionGoods
+using Predict = void (*)(const void* country, Prediction& result, std::int64_t share);
+void *task_at, *efficiency_at, *privatize_at, *create_at, *cost_at, *validate_at, *append_at, *predict_at;
 Task native_task;
 Efficiency native_efficiency;
 Privatize native_privatize;
@@ -32,10 +37,14 @@ Create native_create;
 Cost native_cost;
 Validate native_validate;
 Append native_append;
+Predict native_predict;
+goods_pool::Pool& (*assign)(goods_pool::Pool& to, const goods_pool::Pool& from);
+goods_pool::Pool (*times)(const goods_pool::Pool& pool, std::int64_t by);
 const void* (*lookup_state)(const void* ref);
 
 struct Seen { std::uint64_t round; const void *country, *state; };
-struct Price { std::uint64_t round; const void* country; std::int64_t cost; };
+struct Price { std::uint64_t round; const void* country; std::int64_t cost; std::vector<goods_pool::Priced> goods; bool complete; };
+struct Goods { std::uint64_t round = 0; const void* country = nullptr; std::optional<Prediction> all; };
 struct Verdict {
     std::uint64_t term = 0, change = 0;
     std::uint32_t state = 0;
@@ -53,7 +62,8 @@ struct Memo {
     std::uint64_t efficiencies = 0;  // calculated so far
     std::uint32_t task = 0;
     Seen seen[kSeen];
-    Price prices[kPrices];
+    Price* prices = new Price[kPrices]{};
+    Goods* goods = new Goods[kPrices];  // never freed: its memory belongs to the game
     Verdict asked[kVerdicts];
     std::uint32_t answers[kVerdicts];
     std::uint64_t changes = 0, changed[kRegions];  // when something was last queued in a state region
@@ -63,7 +73,7 @@ thread_local bool open = false;  // only on the thread that runs the task
 std::atomic<bool> running;       // the same for all threads
 
 std::uint64_t shadow = 0, turn = 0;
-std::atomic<std::uint64_t> created, privatized, tasks, efficiency_hits, efficiency_misses, cost_hits, cost_misses, verdict_hits, verdict_misses, refused, checked, mismatched;
+std::atomic<std::uint64_t> created, privatized, tasks, efficiency_hits, efficiency_misses, cost_hits, cost_misses, shares, goods_hits, goods_misses, verdict_hits, verdict_misses, refused, checked, mismatched;
 Split split;
 
 void add(std::atomic<std::uint64_t>& counter) { if (counting()) counter.fetch_add(1, std::memory_order_relaxed); }
@@ -116,16 +126,70 @@ void compare(const char* what, std::int64_t expected, std::int64_t kept) {
 }
 
 // The goods of all construction sectors at local prices, times the share in use, divided by the points.
-// The share is limited to one, and at one the sum stays the same from order to order.
+// The share is limited to one. For less, every amount is rounded after taking the share, so the amounts
+// and prices are kept as well.
 std::int64_t on_cost(const void* country, std::int64_t points, std::int64_t used) {
-    if (!open || used < 1 || points < used) return native_cost(country, points, used);
+    if (!open || used < 1 || points < 1) return native_cost(country, points, used);
     auto& known = memo.prices[mix(country, nullptr) % kPrices];
     const bool fresh = known.round != memo.round || known.country != country;
-    if (fresh) known = {memo.round, country, native_cost(country, fixed::kOne, fixed::kOne)};
+    if (fresh) {
+        known.goods.clear();
+        goods_pool::note_prices(&known.goods);
+        known.cost = native_cost(country, fixed::kOne, fixed::kOne);
+        goods_pool::note_prices(nullptr);
+        std::int64_t sum = 0;
+        for (const auto& good : known.goods) sum = fixed::wrap_add(sum, fixed::mul(good.amount, good.price));
+        known.complete = sum == known.cost;
+        known.round = memo.round;
+        known.country = country;
+    }
     add(fresh ? cost_misses : cost_hits);
-    const auto cost = fixed::div(known.cost, used);
+    std::int64_t cost;
+    if (points >= used) {
+        cost = fixed::div(known.cost, used);
+    } else {
+        if (!known.complete) return native_cost(country, points, used);
+        add(shares);
+        const auto share = fixed::div(points, used);
+        std::int64_t sum = 0;
+        for (const auto& good : known.goods) sum = fixed::wrap_add(sum, fixed::mul(fixed::mul(good.amount, share), good.price));
+        cost = fixed::div(sum, points);
+    }
     if (sampled()) compare("cost", native_cost(country, points, used), cost);
     return cost;
+}
+
+bool unused(const goods_pool::Pool& pool) { return !pool.bits[0] && !pool.bits[1] && !pool.prestige_count; }
+
+// The goods that all construction sectors use and make at full capacity, and the first times the share in use.
+void on_predict(const void* country, Prediction& result, std::int64_t share) {
+    if (!open || !unused(result.used) || !unused(result.made)) return native_predict(country, result, share);
+    auto& known = memo.goods[mix(country, nullptr) % kPrices];
+    if (known.round != memo.round || known.country != country) {
+        add(goods_misses);
+        native_predict(country, result, share);
+        using goods_pool::Pool;
+        if (!known.all) known.all.emplace(Pool::empty_like(result.used), Pool::empty_like(result.used), Pool::empty_like(result.used));
+        assign(known.all->used, result.used);
+        assign(known.all->made, result.made);
+        known.round = memo.round;
+        known.country = country;
+        return;
+    }
+    add(goods_hits);
+    const auto ours = [&](Prediction& to) {
+        assign(to.used, known.all->used);
+        assign(to.made, known.all->made);
+        if (share > 0) assign(to.in_use, times(to.used, share));
+    };
+    if (!sampled()) return ours(result);
+    using goods_pool::Pool;
+    Prediction expected{Pool::empty_like(result.used), Pool::empty_like(result.used), Pool::empty_like(result.used)};
+    native_predict(country, expected, share);
+    ours(result);
+    checked.fetch_add(1, std::memory_order_relaxed);
+    const bool equal = same(expected.used, result.used) && same(expected.made, result.made) && (share < 1 || same(expected.in_use, result.in_use));
+    if (!equal && mismatched.fetch_add(1, std::memory_order_relaxed) < 20) log("order_memo MISMATCH goods country=%u", read<std::uint32_t>(country, 0x18));
 }
 
 std::uint64_t& change_in(const void* state) { return memo.changed[order_memo::region_of(state)]; }
@@ -218,6 +282,10 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
     symbols.push_back({"__ZNK8CCountry28CalcCostPerConstructionPointE11CFixedPointS0_", &cost_at});
     symbols.push_back({"__ZN12_GLOBAL__N_115ValidateElementERKN18CConstructionQueue8SElementEiiP11CErrorTable", &validate_at});
     symbols.push_back({"__ZN18NConstructionQueue6AppendER9CPdxArrayIN18CConstructionQueue8SElementEiERK26CBuildingOwnershipIdentityR6CStateRK13CBuildingType18EInsertionStrategy", &append_at});
+    symbols.push_back({"__ZN22CPredictedConstruction27PredictConstructionGoodsUseERK8CCountryR27SPredictedConstructionGoods11CFixedPoint", &predict_at});
+    symbols.push_back({"__ZN10CGoodsPoolaSERKS_", reinterpret_cast<void**>(&assign)});
+    symbols.push_back({"__ZNK10CGoodsPoolmlE11CFixedPoint", reinterpret_cast<void**>(&times)});
+    hooks.push_back({&predict_at, reinterpret_cast<void*>(on_predict), reinterpret_cast<void**>(&native_predict)});
     hooks.push_back({&create_at, reinterpret_cast<void*>(on_create), reinterpret_cast<void**>(&native_create)});
     hooks.push_back({&cost_at, reinterpret_cast<void*>(on_cost), reinterpret_cast<void**>(&native_cost)});
     hooks.push_back({&validate_at, reinterpret_cast<void*>(on_validate), reinterpret_cast<void**>(&native_validate)});
@@ -226,8 +294,8 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
 }
 
 void report() {
-    log("order_memo tasks=%llu created=%llu privatized=%llu, efficiency known=%llu calculated=%llu, cost known=%llu calculated=%llu, orders known=%llu checked again=%llu invalid=%llu, checked=%llu mismatched=%llu",
-        tasks.load(), created.load(), privatized.load(), efficiency_hits.load(), efficiency_misses.load(), cost_hits.load(), cost_misses.load(), verdict_hits.load(),
+    log("order_memo tasks=%llu created=%llu privatized=%llu, efficiency known=%llu calculated=%llu, cost known=%llu calculated=%llu, of a share=%llu, goods known=%llu calculated=%llu, orders known=%llu checked again=%llu invalid=%llu, checked=%llu mismatched=%llu",
+        tasks.load(), created.load(), privatized.load(), efficiency_hits.load(), efficiency_misses.load(), cost_hits.load(), cost_misses.load(), shares.load(), goods_hits.load(), goods_misses.load(), verdict_hits.load(),
         verdict_misses.load(), refused.load(), checked.load(), mismatched.load());
     split.report("order_memo");
 }

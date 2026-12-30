@@ -16,34 +16,26 @@ using Combine = Pool& (*)(Pool& pool, const Pool& more);
 using AddScaled = void (*)(Pool& pool, const Pool& more, std::int64_t factor);
 using Change = void (*)(Pool& pool, const void* good, std::int64_t by);
 using List = void (*)(const Pool& pool, Items& items);
-void *plus_at, *minus_at, *scaled_at, *change_at, *list_at;
+using Value = std::int64_t (*)(const void* pricing, const Pool& pool, std::int64_t share);
+void *plus_at, *minus_at, *scaled_at, *change_at, *list_at, *price_at;
 Combine native_plus, native_minus;
 AddScaled native_scaled;
 Change native_change;
 List native_list;
+Value native_price;
 Pool& (*copy)(Pool& pool, const Pool& other);
 Native game;
 
 std::uint64_t shadow = 0;
 thread_local std::uint64_t turn = 0;
 thread_local bool plain = false;  // inside the game's own code while it is timed or compared
-enum Kind { kPlus, kMinus, kScaled, kChange, kList, kKinds };
-constexpr const char* kNames[kKinds] = {"goods_pool.plus", "goods_pool.minus", "goods_pool.scaled", "goods_pool.change", "goods_pool.list"};
+enum Kind { kPlus, kMinus, kScaled, kChange, kList, kPrice, kKinds };
+constexpr const char* kNames[kKinds] = {"goods_pool.plus", "goods_pool.minus", "goods_pool.scaled", "goods_pool.change", "goods_pool.list", "goods_pool.price"};
+thread_local std::vector<Priced>* noted = nullptr;
 struct alignas(128) Counter { std::atomic<std::uint64_t> calls, declined; } counters[kKinds];
 std::atomic<std::uint64_t> checked, mismatched;
 Split split[kKinds];
 
-bool same(const Pool& a, const Pool& b) {
-    if (a.bits[0] != b.bits[0] || a.bits[1] != b.bits[1] || a.prestige_count != b.prestige_count) return false;
-    for (int word = 0; word < 2; ++word)
-        for (auto left = a.bits[word]; left; left &= left - 1) {
-            const int good = word * 64 + std::countr_zero(left);
-            if (a.amounts[good] != b.amounts[good]) return false;
-        }
-    for (std::int32_t i = 0; i < a.prestige_count; ++i)
-        if (a.prestige[i].good != b.prestige[i].good || std::memcmp(a.prestige[i].amounts, b.prestige[i].amounts, sizeof a.prestige[i].amounts)) return false;
-    return true;
-}
 bool same(const Items& a, const Items& b, std::int32_t from) {
     if (a.count != b.count + from) return false;
     for (std::int32_t i = 0; i < b.count; ++i)
@@ -141,7 +133,26 @@ void on_list(const Pool& pool, Items& items) {
     if (expected.data) expected.allocator->release(expected.data);
 }
 
+std::int64_t on_price(const void* pricing, const Pool& pool, std::int64_t share) {
+    const auto& prices = *reinterpret_cast<const Pool*>(static_cast<const std::uint8_t*>(pricing) + 0x9a0);
+    const auto goods = db_access::goods();
+    const bool usable = goods.usable() && all_exist(pool, goods.count());
+    if (noted) [[unlikely]]
+        for (int good = 0; good < 128; ++good)
+            if (pool.bits[good >> 6] & prices.bits[good >> 6] & std::uint64_t{1} << (good & 63)) noted->push_back({pool.amounts[good], prices.amounts[good]});
+    if (!usable) return native_price(pricing, pool, share);
+    if (!counting()) [[likely]] return price(pool, prices, share);
+    counters[kPrice].calls.fetch_add(1, std::memory_order_relaxed);
+    std::int64_t sum = 0;
+    if (Split::on()) return split[kPrice].run(1, [&] { sum = native_price(pricing, pool, share); }, [&] { sum = price(pool, prices, share); }), sum;
+    sum = price(pool, prices, share);
+    if (shadow && !(++turn % shadow)) compared(kPrice, sum == native_price(pricing, pool, share));
+    return sum;
+}
+
 } // namespace
+
+void note_prices(std::vector<Priced>* list) { noted = list; }
 
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
     if (const char* text = std::getenv("V3PERF_SHADOW")) shadow = std::strtoull(text, nullptr, 10);
@@ -160,6 +171,7 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
     replace("__ZN10CGoodsPool3AddERKS_11CFixedPoint", scaled_at, on_scaled, native_scaled);
     replace("__ZN10CGoodsPool6ChangeINSt3__14plusIvEEEEvRK6CGoods11CFixedPointT_", change_at, on_change, native_change);
     replace("__ZNK10CGoodsPool23BuildGoodsDataUnorderedER9CPdxArrayI10SGoodsDataiE", list_at, on_list, native_list);
+    replace("__ZNK17CStatePricingData18GetProductionPriceERK10CGoodsPool11CFixedPoint", price_at, on_price, native_price);
 }
 
 void report() {

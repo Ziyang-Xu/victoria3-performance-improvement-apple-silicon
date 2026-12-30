@@ -4,6 +4,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 // CGoodsPool: an amount for every good, a bit for each good that is in the pool, and what part of a
 // good is of which prestige kind.
@@ -63,6 +64,19 @@ private:
 };
 static_assert(sizeof(Pool) == 0x50);
 
+// Whether both hold the same amounts.
+inline bool same(const Pool& a, const Pool& b) {
+    if (a.bits[0] != b.bits[0] || a.bits[1] != b.bits[1] || a.prestige_count != b.prestige_count) return false;
+    for (int word = 0; word < 2; ++word)
+        for (auto left = a.bits[word]; left; left &= left - 1) {
+            const int good = word * 64 + std::countr_zero(left);
+            if (a.amounts[good] != b.amounts[good]) return false;
+        }
+    for (std::int32_t i = 0; i < a.prestige_count; ++i)
+        if (a.prestige[i].good != b.prestige[i].good || std::memcmp(a.prestige[i].amounts, b.prestige[i].amounts, sizeof a.prestige[i].amounts)) return false;
+    return true;
+}
+
 // The game's own steps for what is rare or changes memory.
 struct Native {
     void (*allocate)(Pool& pool);                                               // room for every good
@@ -109,6 +123,21 @@ bool add(Pool& pool, const Pool& more, std::int64_t factor, Scale scale, std::in
     for (std::int32_t i = 0; i < more.prestige_count; ++i) native.merge_prestige(pool, more.prestige[i], factor);
     return true;
 }
+
+// What the pool costs at these prices when only a share of every good is wanted.
+inline std::int64_t price(const Pool& pool, const Pool& prices, std::int64_t share) {
+    std::int64_t sum = 0;
+    for (int word = 0; word < 2; ++word)
+        for (auto left = pool.bits[word] & prices.bits[word]; left; left &= left - 1) {
+            const int good = word * 64 + std::countr_zero(left);
+            sum = fixed::wrap_add(sum, fixed::mul(fixed::mul(pool.amounts[good], share), prices.amounts[good]));
+        }
+    return sum;
+}
+
+// Every amount and price that the calling thread asks about goes on this list too, until it is null.
+struct Priced { std::int64_t amount, price; };
+void note_prices(std::vector<Priced>* list);
 
 struct Item {  // SGoodsData
     const void* good;

@@ -106,13 +106,13 @@ def main():
                       for name, _, env in (c.partition(':') for c in o.configurations)]
     results = {name: [] for name, _ in configurations}
     bad = False
-    print(f'{"":<12}{"wall":>8}{"cpu":>8}{"instr/G":>9}{"GHz":>6}{"worst":>8}{"swap-in":>9}{"others":>8}  save')
+    print(f'{"":<12}{"wall":>8}{"cpu":>8}{"instr/G":>9}{"GHz":>6}{"J":>7}{"W":>6}{"worst":>8}{"swap-in":>9}{"others":>8}  save')
     for i in range(o.rounds):
         for name, env in configurations if i % 2 == 0 else configurations[::-1]:
             r = run(o.scene, scene, name, env, dylib, ['--sample', o.sample] if o.sample else [])
             results[name].append(r)
             bad |= r['save'] in ('DIFFERENT', 'missing') or r['mismatched'] > 0
-            print(f'{name:<12}{r["seconds"]:>8.2f}{r["cpu_s"]:>8.1f}{r["instructions_g"]:>9.1f}{r["ghz"]:>6.2f}'
+            print(f'{name:<12}{r["seconds"]:>8.2f}{r["cpu_s"]:>8.1f}{r["instructions_g"]:>9.1f}{r["ghz"]:>6.2f}{r["joules"]:>7.0f}{r["watts"]:>6.1f}'
                   f'{r["slowest_ticks"][0][0]:>8.2f}'
                   f'{r["swapped_in_mb"]:>7}MB{r["other_cpu_s"] / r["seconds"]:>7.1f}   {r["save"]}'
                   + (f'  {r["input_events"]} input events' if r['input_events'] else '')
@@ -122,7 +122,8 @@ def main():
         for name, rows in results.items():
             print(f'{name:<12}{statistics.median(r["seconds"] for r in rows):>8.2f}'
                   f'{statistics.median(r["cpu_s"] for r in rows):>8.1f}'
-                  f'{statistics.median(r["instructions_g"] for r in rows):>9.1f}')
+                  f'{statistics.median(r["instructions_g"] for r in rows):>9.1f}'
+                  f'{"":>6}{statistics.median(r["joules"] for r in rows):>7.0f}')
     return bad
 
 

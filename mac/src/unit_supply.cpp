@@ -88,18 +88,6 @@ Pool base(const void* formation, const void* options, std::int32_t assumption) {
     return result;
 }
 
-bool same(const Pool& a, const Pool& b) {
-    if (a.bits[0] != b.bits[0] || a.bits[1] != b.bits[1] || a.prestige_count != b.prestige_count) return false;
-    for (std::size_t i = 0; i < 128; ++i)
-        if (a.bits[i / 64] >> (i % 64) & 1 && a.amounts[i] != b.amounts[i]) return false;
-    for (std::size_t i = 0; i < static_cast<std::size_t>(a.prestige_count); ++i) {
-        if (read<std::int16_t>(a.prestige, i * 0x20) != read<std::int16_t>(b.prestige, i * 0x20)) return false;
-        for (std::size_t field = 8; field < 0x20; field += 8)
-            if (read<std::int64_t>(a.prestige, i * 0x20 + field) != read<std::int64_t>(b.prestige, i * 0x20 + field)) return false;
-    }
-    return true;
-}
-
 Pool on_base(const void* formation, const void* options, std::int32_t assumption) {
     if (multiplayer() || memo.open || read<std::int32_t>(formation, 0x11c) == 1 || read<std::int32_t>(formation, 0x5c) < 2 || overheard())
         return native_base(formation, options, assumption);

@@ -1,5 +1,6 @@
 #pragma once
 #include "read.hpp"
+#include "trade_value.hpp"
 #include <arm_neon.h>
 #include <cstddef>
 #include <cstdint>
@@ -31,13 +32,13 @@ struct GoodsSet {
     }
 };
 
-struct Values { std::int64_t number[6]; };  // of SStateTrade: +0x10, +0x18, +0x20, +0x30, +0x38, +0x40
-
 class TradeMemo {
     std::int32_t goods_ = 0;
     std::unique_ptr<std::int64_t[]> seen_;  // the tables of the last refresh(), zero where a pool has no number
     std::unique_ptr<Values[]> values_;
-    GoodsSet known_[kKinds];
+    GoodsSet known_[kKinds], valued_[kKinds];  // for these changes; at any time in this update
+    std::unique_ptr<Facts[]> facts_;            // only for a state that has to look twice
+    GoodsSet told_, potential_[2];
 
     static std::int64_t number(const void* pool, std::uint32_t good) {  // CGoodsPool::Get
         return read<std::uint64_t>(pool, 0x20 + good / 64 * 8) >> (good & 63) & 1 ? read<const std::int64_t*>(pool, 8)[good] : 0;
@@ -70,9 +71,13 @@ public:
         if (goods != goods_) {
             seen_ = std::make_unique<std::int64_t[]>(static_cast<std::size_t>(goods * kPools));
             values_ = std::make_unique<Values[]>(static_cast<std::size_t>(goods * kKinds));
+            facts_.reset();
             goods_ = goods;
         }
         for (auto& set : known_) set.clear();
+        for (auto& set : valued_) set.clear();
+        for (auto& set : potential_) set.clear();
+        told_.clear();
     }
 
     // Adopts the changes and forgets what depends on the numbers that differ from the last ones.
@@ -84,6 +89,7 @@ public:
         take(pool(changes, 0), &seen_[0], stale);
         const GoodsSet supplied = stale;
         supplied.all([&](std::uint32_t good) { stale.add(shared[good]); return true; });
+        for (auto& set : potential_) set.drop(stale);
         for (std::int32_t p = 1; p < kPools; ++p) take(pool(changes, p), &seen_[p * goods_], stale);
         for (auto& set : known_) set.drop(stale);
         return true;
@@ -96,7 +102,47 @@ public:
             if (const auto size = read<std::int32_t>(table, 0x14); size && size != goods_) return false;
             if (number(table, good) != seen_[static_cast<std::size_t>(p * goods_) + good]) return false;
         }
-        return shared[good].all([&](std::uint32_t other) { return number(pool(changes, 0), other) == seen_[other]; });
+        return same_supply(changes, good, shared);
+    }
+    // Whether the state has the same supply as in the adopted changes of all goods that can replace this one.
+    bool same_supply(const void* changes, std::uint32_t good, const GoodsSet* shared) const {
+        const auto* supply = pool(changes, 0);
+        if (const auto size = read<std::int32_t>(supply, 0x14); size && size != goods_) return false;
+        return shared[good].all([&](std::uint32_t other) { return number(supply, other) == seen_[other]; });
+    }
+
+    // The good's numbers in these changes, which need not be the adopted ones. Null-sized tables count as zero.
+    static bool numbers(const void* changes, std::uint32_t good, std::int32_t goods, Numbers& into) {
+        for (std::int32_t p = 0; p < kPools; ++p) {
+            const auto* table = pool(changes, p);
+            if (const auto size = read<std::int32_t>(table, 0x14); size && size != goods) return false;
+            into.at[p] = number(table, good);
+        }
+        return true;
+    }
+    // What was found for this kind of trade earlier in the update, for other changes: quantity and advantage still hold.
+    const Values* earlier(std::int32_t kind, std::uint32_t good) const {
+        return valued_[kind].has(good) ? &values_[static_cast<std::size_t>(kind * goods_) + good] : nullptr;
+    }
+    // The good's facts; `find` fills them in the first time.
+    template<class Find>
+    Facts& facts(std::uint32_t good, Find&& find) {
+        if (!facts_) facts_.reset(new Facts[static_cast<std::size_t>(goods_)]);
+        Facts& f = facts_[good];
+        if (!told_.has(good)) {
+            find(f);
+            for (auto* last : {f.here, f.world})
+                for (int i = 0; i < kKinds; ++i) last[i].price = std::numeric_limits<std::int64_t>::min();
+            told_.add(good);
+        }
+        return f;
+    }
+    // The change of consumption goes with the adopted supply.
+    template<class Find>
+    void potential(Facts& f, std::uint32_t good, bool more, Find&& find) {
+        if (potential_[more].has(good)) return;
+        f.potential[more] = find();
+        potential_[more].add(good);
     }
 
     bool covers(std::uint32_t good) const { return good < static_cast<std::uint32_t>(goods_); }
@@ -106,6 +152,7 @@ public:
     void put(std::int32_t kind, std::uint32_t good, const Values& values) {
         values_[static_cast<std::size_t>(kind * goods_) + good] = values;
         known_[kind].add(good);
+        valued_[kind].add(good);
     }
 };
 

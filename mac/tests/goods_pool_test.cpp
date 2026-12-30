@@ -95,6 +95,13 @@ int main() {
         for (std::size_t i = 0; i < merged.size(); ++i)
             if (merged[i] != std::pair<int, std::int64_t>(entries[i].good, factor)) ++failures;
 
+        // what it costs at the other pool's amounts
+        std::int64_t cost = 0;
+        for (const auto& [good, amount] : result)
+            if (const auto at = other.find(good); at != other.end()) cost = fixed::wrap_add(cost, fixed::mul(fixed::mul(amount, factor), at->second));
+        ++checks;
+        if (price(pool, more, factor) != cost) ++failures;
+
         // the same pool as a list, behind what is there already
         static std::uint8_t database[0xf40];
         std::vector<const void*> all(static_cast<std::size_t>(goods_count));

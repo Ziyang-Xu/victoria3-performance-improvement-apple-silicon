@@ -71,12 +71,14 @@ def swapins():
 
 def usage(pid):
     """CPU seconds, instructions and cycles so far. A MacBook Air has no fan and lowers its clock after
-    a few minutes, which changes seconds by more than most optimisations do; instructions stay the same."""
+    a few minutes, which changes seconds by more than most optimisations do; instructions stay the same.
+    Once it is hot, the energy that a day of the game takes decides how fast the game runs."""
     info = (ctypes.c_uint64 * 64)()  # struct rusage_info_v6: a 16-byte UUID, then 64-bit counters
     if ctypes.CDLL('/usr/lib/libproc.dylib').proc_pid_rusage(pid, 6, ctypes.byref(info)):
         return None
     counter = info[2:]
-    return dict(cpu=(counter[0] + counter[1]) * 125 / 3 / 1e9, instructions=counter[29], cycles=counter[30])
+    return dict(cpu=(counter[0] + counter[1]) * 125 / 3 / 1e9, instructions=counter[29], cycles=counter[30],
+                joules=counter[40] / 1e9)
 
 
 def machine_cpu():
@@ -268,6 +270,7 @@ def main():
                       cpu_s=round(spent['cpu'], 1), other_cpu_s=round(total[end] - total[start] - spent['cpu'], 1),
                       instructions_g=round(spent['instructions'] / 1e9, 1),
                       ghz=round(spent['cycles'] / spent['cpu'] / 1e9, 2),
+                      joules=round(spent['joules'], 1), watts=round(spent['joules'] / secs, 1),
                       swapped_in_mb=round((swap[end] - swap[start]) * os.sysconf('SC_PAGE_SIZE') / 1e6),
                       slowest_ticks=[(round(s, 2), d) for s, d in steps[:8]])
         result['memory_mb'] = held

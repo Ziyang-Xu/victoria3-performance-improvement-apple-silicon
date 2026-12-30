@@ -15,7 +15,8 @@
 // revenue it copies eight tables of goods in order to change one number in two of them. Then every
 // state adds one unit of its best trade and the search starts again, until no state has capacity left:
 // thousands of rounds in a late game with Victorian Century, although a unit changes the prices of
-// only a few goods. What is known about the others is kept.
+// only a few goods. What is known about the others is kept. And of what an answer is made of, only
+// eight numbers change from round to round, so the rest is looked up once for each good and state.
 namespace v3mac::state_trades {
 namespace {
 
@@ -40,6 +41,20 @@ Execute native_execute;
 Prohibits native_prohibits;
 Revenue native_revenue;
 Predict predict;
+using Ref = std::uint32_t;
+using Rate = std::int64_t (*)(const void* pricing, const void* good, std::uint8_t direction, std::uint8_t level, void* text);
+Calculator (*calculator_for)(const void* state, const void* good);
+std::int64_t (*state_price)(const Calculator* calculator);
+std::int64_t (*world_price)(const void* world, const void* state, std::uint8_t direction, const void* good, std::int64_t, std::int64_t, std::int64_t, std::int64_t);
+std::int64_t (*penalty)(std::int64_t share);
+std::int64_t (*potential_change)(const void* good, const void* state, const void* change, const void* supply, const void* demand);
+std::int64_t (*after_rates)(const void* pricing, const void* good, std::uint8_t direction, std::int64_t unit);
+std::uint8_t (*tariff_level)(const void* country, const void* good, std::uint8_t direction);
+Rate tariff_rate, subvention_rate;
+Ref (*market_of)(const void* state);
+const void* (*lookup_market)(const Ref* ref);
+const void* (*lookup_country)(const void* ref);
+const void* (*game_state)();
 const void* (*lookup_state)(const void* ref);
 void (*allocate)(void* pool);
 
@@ -48,7 +63,7 @@ bool count = false;
 thread_local std::uint64_t turn = 0;
 Freeze freeze;  // treaties do not change while states choose their trades
 FrozenMemo<15> memo;
-std::atomic<std::uint64_t> hits, misses, viewed, copied, checked, mismatched, known, fresh, known_checked, known_mismatched;
+std::atomic<std::uint64_t> hits, misses, viewed, copied, checked, mismatched, known, fresh, quick, known_checked, known_mismatched;
 
 Split split;  // whole updates in turn
 std::atomic<bool> plain;  // this one is left to the game
@@ -161,6 +176,71 @@ void copy_in(void* trade, const Values& v) {
     std::memcpy(static_cast<std::uint8_t*>(trade) + 0x30, &v.number[3], 24);
 }
 
+std::int64_t define(std::uintptr_t address) { return read<std::int64_t>(at<const void*>(address), 0); }
+Defines defines;  // read once for each update
+
+std::int64_t in_pool(const void* object, std::size_t offset, std::uint32_t good) {
+    const auto* pool = static_cast<const std::uint8_t*>(object) + offset;
+    return read<std::uint64_t>(pool, 0x20 + good / 64 * 8) >> (good & 63) & 1 ? read<const std::int64_t*>(pool, 8)[good] : 0;
+}
+const std::uint8_t* world_market() { return read<const std::uint8_t*>(game_state(), 0x108) + 0x478; }
+
+void find_facts(Facts& f, const void* state, const void* good, std::uint32_t index) {
+    f.calculator = calculator_for(state, good);
+    const Ref ref = market_of(state);
+    const void* market = lookup_market(&ref);
+    f.need = in_pool(market, 0x188, index);
+    f.buy_orders = in_pool(market, 0x1d8, index);
+    f.sell_orders = in_pool(market, 0x228, index);
+    f.imports = in_pool(market, 0x288, index);
+    f.exports = in_pool(market, 0x2d8, index);
+    const auto* world = world_market();
+    f.world_supply = in_pool(world, 0x50, index);
+    f.world_demand = in_pool(world, 0xa0, index);
+    const auto* pricing = static_cast<const std::uint8_t*>(state) + 0x18;
+    const void* country = lookup_country(static_cast<const std::uint8_t*>(lookup_state(pricing + 8)) + 0xe68);
+    std::int64_t support[2];
+    for (const auto direction : {kImport, kExport}) {
+        const auto level = tariff_level(country, good, direction);
+        const auto tariff = tariff_rate(pricing, good, direction, level, nullptr);
+        support[direction] = fixed::mul(defines.subvention, subvention_rate(pricing, good, direction, level, nullptr));
+        f.side[direction] = {after_rates(pricing, good, direction, 0), tariff > 0 ? fixed::mul(tariff, defines.tariff) : 0, 0};
+    }
+    f.side[kImport].subvention = support[kImport] - support[kExport];
+    f.side[kExport].subvention = support[kExport] - support[kImport];
+}
+
+// The same trade was valued earlier in this update, for other changes. False if only the game can do it.
+bool revalue(TradeMemo& memo, void* trade, const void* changes, std::int32_t kind, std::uint32_t index, bool own, Values& found) {
+    const Values* before = memo.earlier(kind, index);
+    Numbers n;
+    if (!before || !TradeMemo::numbers(changes, index, goods(), n) || (!own && !memo.same_supply(changes, index, shared))) return false;
+    const auto quantity = before->number[4];
+    const auto direction = static_cast<std::uint8_t>(kind & 1);
+    const bool created = kind > 1, more = created && direction == kImport;
+    const void* good = read<const void*>(trade, 0);
+    const void* state = nullptr;
+    const auto owner = [&] { return state ? state : state = lookup_state(static_cast<const std::uint8_t*>(trade) + 0x28); };
+    goods_view::View<1, 1> supply(changes);
+    if (more && !supply.add(0, index, quantity, goods())) return false;
+    Facts& facts = memo.facts(index, [&](Facts& f) { find_facts(f, owner(), good, index); });
+    memo.potential(facts, index, more, [&] {
+        const auto* s = static_cast<const std::uint8_t*>(owner());
+        return potential_change(good, s, supply.data(), s + 0xca0, s + 0xd40);
+    });
+    struct Game {
+        const void* good;
+        decltype(owner)& state;
+        std::int64_t price(const Calculator& c) const { return state_price(&c); }
+        std::int64_t world_price(std::uint8_t direction, const std::int64_t (&n)[4]) const {
+            return state_trades::world_price(world_market(), state(), direction, good, n[0], n[1], n[2], n[3]);
+        }
+        std::int64_t penalty(std::int64_t share) const { return state_trades::penalty(share); }
+    };
+    found = value(facts, n, direction, created, quantity, before->number[5], defines, Game{good, owner});
+    return true;
+}
+
 void on_evaluate(void* trade, const void* changes) {
     const auto [memo, adopted, reducing] = context;
     if (!memo) return native_evaluate(trade, changes);
@@ -173,13 +253,28 @@ void on_evaluate(void* trade, const void* changes) {
     const Values* values = memo->find(kind, good);
     if (values && !own && !memo->holds(changes, good, shared)) values = nullptr;
     if (!values) {
-        native_evaluate(trade, changes);
-        add(fresh);
-        if (own) {
-            Values found;
+        Values found;
+        if (revalue(*memo, trade, changes, kind, good, own, found)) {
+            add(quick);
+            if (check()) {
+                native_evaluate(trade, changes);
+                known_checked.fetch_add(1, std::memory_order_relaxed);
+                Values expected;
+                copy_out(trade, expected);
+                for (int i = 0; i < 6; ++i)
+                    if (expected.number[i] != found.number[i]) {
+                        if (known_mismatched.fetch_add(1, std::memory_order_relaxed) < 20)
+                            log("state_trades MISMATCH good %u kind %d own %d: number %d native=%lld ours=%lld", good, kind, own, i, expected.number[i], found.number[i]);
+                        break;
+                    }
+            }
+            copy_in(trade, found);
+        } else {
+            native_evaluate(trade, changes);
+            add(fresh);
             copy_out(trade, found);
-            memo->put(kind, good, found);
         }
+        if (own) memo->put(kind, good, found);
         return;
     }
     add(known);
@@ -240,6 +335,7 @@ void on_update(void* states) {
     const auto ours = [&] {
         freeze.enter();
         ready = prepare();
+        defines = {define(0x106dd6098), define(0x106dd6540), define(0x106dd34b0), define(0x106dd3480), define(0x106dd3498), define(0x106dd34c8), define(0x106dd33d8), define(0x106dd65b8)};
         native_update(states);
         ready = false;
         freeze.leave();
@@ -300,6 +396,19 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
     want("__ZNK7TPdxRefI6CStateE6LookupEv", lookup_state);
     want("__ZN10CGoodsPool15EnsureAllocatedEv", allocate);
     want("__ZN11NPrediction52PredictTradeRevenuePerUnitAfterTariffsAndSubventionsERK6CStateRK6CGoods15ETradeDirectionRK32SProductionAndConsumptionChanges", predict);
+    want("__ZN16CPriceCalculator15BuildCalculatorERK6CStateRK6CGoods", calculator_for);
+    want("__ZNK16CPriceCalculator14CalcStatePriceEv", state_price);
+    want("__ZNK12CWorldMarket17PredictStatePriceERK6CState15ETradeDirectionRK6CGoods11CFixedPointS7_S7_S7_", world_price);
+    want("__ZN9CBuilding21CalcInputGoodsPenaltyE11CFixedPoint", penalty);
+    want("__ZN26CMarketCulturePopNeedCache50PredictPotentialConsumptionChangeAfterSubstitutionERK6CGoodsRK6CStateRK10CGoodsPoolS8_S8_", potential_change);
+    want("__ZNK17CStatePricingData49CalcTradeRevenuePerUnitAfterTariffsAndSubventionsERK6CGoods15ETradeDirection11CFixedPoint", after_rates);
+    want("__ZNK8CCountry14GetTariffLevelERK6CGoods15ETradeDirection", tariff_level);
+    want("__ZNK17CStatePricingData14CalcTariffRateERK6CGoods15ETradeDirection12ETariffLevelP7CString", tariff_rate);
+    want("__ZNK17CStatePricingData18CalcSubventionRateERK6CGoods15ETradeDirection12ETariffLevelP7CString", subvention_rate);
+    want("__ZNK6CState9GetMarketEv", market_of);
+    want("__ZNK7TPdxRefI7CMarketE6LookupEv", lookup_market);
+    want("__ZNK7TPdxRefI8CCountryE6LookupEv", lookup_country);
+    want("__Z24LogicGetCurrentGameStatev", game_state);
     auto hook = [&, i = 0](const char* name, auto* replacement, auto& native) mutable {
         symbols.push_back({name, &targets[i]});
         hooks.push_back({&targets[i++], reinterpret_cast<void*>(replacement), reinterpret_cast<void**>(&native)});
@@ -318,7 +427,7 @@ void report() {
     split.report("state_trades");
     log("state_trades forbidden hits=%llu misses=%llu revenue viewed=%llu copied=%llu checked=%llu mismatched=%llu",
         hits.load(), misses.load(), viewed.load(), copied.load(), checked.load(), mismatched.load());
-    log("state_trades values known=%llu calculated=%llu checked=%llu mismatched=%llu", known.load(), fresh.load(), known_checked.load(), known_mismatched.load());
+    log("state_trades values known=%llu calculated=%llu, by the game=%llu checked=%llu mismatched=%llu", known.load(), quick.load(), fresh.load(), known_checked.load(), known_mismatched.load());
 }
 
 } // namespace v3mac::state_trades

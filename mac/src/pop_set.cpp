@@ -90,6 +90,8 @@ void remove_member(std::uint8_t* self, const void* pop) {
     });
 }
 
+std::atomic<std::uint64_t> members, added;  // of those to be added: already in, new
+
 // A new pop goes to the end of the array.
 Add add_supporter, add_member;
 void note(const Kind& kind, std::uint8_t* self, const void* pop) {
@@ -97,16 +99,24 @@ void note(const Kind& kind, std::uint8_t* self, const void* pop) {
     const auto id = read<std::uint32_t>(pop, 8);
     if (set.count > 0 && set.ids[set.count - 1] == id) places.put(self, id, set.count - 1);
 }
-std::uint64_t on_add_supporter(std::uint8_t* self, const void* pop) {
-    const auto result = add_supporter(self, pop);
-    note(movement, self, pop);
-    return result;
+// Before it looks whether the pop is a member already, as most are, the game looks twice whether the pop
+// is about to die. Neither changes anything for a member.
+void enter(Kind& kind, Add native, std::uint8_t* self, const void* pop) {
+    if (!multiplayer() && find(view(kind, self), read<std::uint32_t>(pop, 8))) {
+        if (!counting()) return;
+        members.fetch_add(1, std::memory_order_relaxed);
+        if (!shadow) return;
+        const auto before = view(kind, self).count;
+        native(self, pop);
+        if (view(kind, self).count != before && kind.mismatched.fetch_add(1, std::memory_order_relaxed) < 20) log("pop_set MISMATCH %s: a member was added", kind.name);
+        return;
+    }
+    native(self, pop);
+    note(kind, self, pop);
+    if (counting()) added.fetch_add(1, std::memory_order_relaxed);
 }
-std::uint64_t on_add_member(std::uint8_t* self, const void* pop) {
-    const auto result = add_member(self, pop);
-    note(group, self, pop);
-    return result;
-}
+void on_add_supporter(std::uint8_t* self, const void* pop) { enter(movement, add_supporter, self, pop); }
+void on_add_member(std::uint8_t* self, const void* pop) { enter(group, add_member, self, pop); }
 
 // A pop that dies or changes hands leaves all political movements and interest groups. The game tries to
 // take it out of each one in the country, though it is in a few at most. For movements the pop knows
@@ -229,6 +239,7 @@ void report() {
             k->scanned.load(), k->checked.load(), k->mismatched.load());
         k->split.report(k->name);
     }
+    log("pop_set added=%llu members already=%llu", added.load(), members.load());
     log("pop_set clears=%llu checked=%llu mismatched=%llu", clears.load(), clears_checked.load(), clears_mismatched.load());
     split_clear.report("clear movements");
     split_clear_all.report("clear all");
