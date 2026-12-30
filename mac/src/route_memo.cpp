@@ -8,9 +8,10 @@
 #include <vector>
 
 // To deploy its armies the AI rates every pair of army and front, and for each pair it looks for the
-// way the supplies would take. That way depends on the country and on the two ends only, and armies
-// share their ends, so more than half of these searches are repeats. While an AI goal is thinking
-// nothing in the world changes (its commands are carried out later), so an answer holds until it ends.
+// way the supplies would take, and for the ways the army could march to several places at the front.
+// A way depends on the country, on a few rules and on the two ends only, and armies share their ends,
+// so most of these searches are repeats. While an AI goal is thinking nothing in the world changes
+// (its commands are carried out later), so an answer holds until it ends.
 namespace v3mac::route_memo {
 namespace {
 
@@ -37,14 +38,18 @@ constexpr std::size_t kMove = 0x50;
 struct Key {
     const void* country;
     std::int64_t from[2], to[2];
-    std::uint16_t province;  // of the destination, which may be a port
+    const void *from_node, *to_node;
+    std::int64_t most;    // what the way may cost
+    std::uint32_t rules;  // supplies: the province of the destination, which may be a port
     bool operator==(const Key&) const = default;
     std::size_t hash() const {
-        std::uint64_t value = reinterpret_cast<std::uintptr_t>(country) + province;
-        for (const auto part : {from[0], from[1], to[0], to[1]}) value = (value ^ static_cast<std::uint64_t>(part)) * 0x9e3779b97f4a7c15, value ^= value >> 29;
+        std::uint64_t value = reinterpret_cast<std::uintptr_t>(country) + rules + static_cast<std::uint64_t>(most);
+        for (const auto part : {from[0], from[1], to[0], to[1], reinterpret_cast<std::int64_t>(from_node), reinterpret_cast<std::int64_t>(to_node)})
+            value = (value ^ static_cast<std::uint64_t>(part)) * 0x9e3779b97f4a7c15, value ^= value >> 29;
         return value;
     }
 };
+constexpr std::uint32_t kSupplies = 1u << 31;
 struct Answer {
     Key key;
     bool found;
@@ -53,7 +58,7 @@ struct Answer {
     std::size_t first, bytes;  // of the moves
 };
 class Memo {
-    static constexpr std::size_t kTable = 1024, kMost = kTable / 2;
+    static constexpr std::size_t kTable = 2048, kMost = kTable / 2, kMostBytes = 4 << 20;
     std::uint16_t table_[kTable] = {};
     std::vector<Answer> answers_;
     std::vector<std::uint8_t> moves_;
@@ -72,7 +77,7 @@ public:
     }
     const std::uint8_t* moves(const Answer& answer) const { return moves_.data() + answer.first; }
     void keep(const Key& key, bool found, const Path& path) {
-        if (answers_.size() == kMost) return;
+        if (answers_.size() == kMost || moves_.size() > kMostBytes) return;
         const auto* data = static_cast<const std::uint8_t*>(path.moves);
         const auto bytes = static_cast<std::size_t>(path.count) * kMove;
         answers_.push_back({key, found, path.from, path.to, path.cost, path.distance, moves_.size(), bytes});
@@ -84,19 +89,28 @@ public:
 };
 
 using Find = bool (*)(const void* country, const void* from, const void* to, Path& path);
+using March = bool (*)(const void* finder, Path& path);
 using Goal = void (*)(const void* goal, const void* spending, void* commands, void* random);
-void *find_at, *goal_at;
-Find native;
+void *find_at, *march_at, *goal_at;
+Find native_find;
+March native_march;
 Goal native_goal;
 
 thread_local Memo memo;
 thread_local bool thinking = false;
+thread_local std::uint64_t thoughts = 0;
 std::uint64_t shadow = 0;
-std::atomic<std::uint64_t> calls, repeats, checked, mismatched;
-Split split;
+struct Count {
+    std::atomic<std::uint64_t> calls, repeats, checked, mismatched;
+    Split split;
+    void report(const char* name) const {
+        log("%s calls=%llu repeats=%llu checked=%llu mismatched=%llu", name, calls.load(), repeats.load(), checked.load(), mismatched.load());
+        split.report(name);
+    }
+} supplies, marches;
 
 struct Scratch : Path {
-    explicit Scratch(const Path& p) : Path{} { allocator = p.allocator; }
+    explicit Scratch(const Path& p) : Path{p.from, p.to, nullptr, 0, 0, p.allocator, 0, 0} {}
     ~Scratch() { if (moves) allocator->release(moves); }
 };
 
@@ -124,21 +138,19 @@ bool same(const Answer& known, const Path& path, bool found) {
            same_moves(memo.moves(known), path.moves, known.bytes);
 }
 
-bool on_find(const void* country, const void* from, const void* to, Path& path) {
-    if (!thinking || path.moves || path.from.given || path.to.given) return native(country, from, to, path);
-    const Key key{country, {read<std::int64_t>(from, 0), read<std::int64_t>(from, 8)}, {read<std::int64_t>(to, 0), read<std::int64_t>(to, 8)},
-                  read<std::uint16_t>(to, 0x10)};
-    if (counting()) calls.fetch_add(1, std::memory_order_relaxed);
+template<class Native>
+bool search(Count& count, const Key& key, Path& path, Native&& native) {
+    if (counting()) count.calls.fetch_add(1, std::memory_order_relaxed);
     if (const auto* known = memo.find(key)) {
         if (counting()) {
-            const auto turn = repeats.fetch_add(1, std::memory_order_relaxed);
+            const auto turn = count.repeats.fetch_add(1, std::memory_order_relaxed);
             if (Split::on()) {
-                split.both(1, [&] { Scratch unused(path); native(country, from, to, unused); }, [&] { Scratch unused(path); answer(*known, unused); });
+                count.split.both(1, [&] { Scratch unused(path); native(unused); }, [&] { Scratch unused(path); answer(*known, unused); });
             } else if (shadow && turn % shadow == 0) {
-                checked.fetch_add(1, std::memory_order_relaxed);
+                count.checked.fetch_add(1, std::memory_order_relaxed);
                 Scratch second(path);
-                const bool found = native(country, from, to, second);
-                if (!same(*known, second, found) && mismatched.fetch_add(1, std::memory_order_relaxed) < 20)
+                const bool found = native(second);
+                if (!same(*known, second, found) && count.mismatched.fetch_add(1, std::memory_order_relaxed) < 20)
                     log("route_memo MISMATCH: found %d cost %lld bytes %zu, now %d %lld %zu", known->found, known->cost, known->bytes, found,
                         second.cost, static_cast<std::size_t>(second.count) * kMove);
             }
@@ -146,17 +158,37 @@ bool on_find(const void* country, const void* from, const void* to, Path& path) 
         answer(*known, path);
         return known->found;
     }
-    const bool found = native(country, from, to, path);
+    const bool found = native(path);
     memo.keep(key, found, path);
     return found;
+}
+
+bool on_find(const void* country, const void* from, const void* to, Path& path) {
+    if (!thinking || path.moves || path.from.given || path.to.given) return native_find(country, from, to, path);
+    const Key key{country, {read<std::int64_t>(from, 0), read<std::int64_t>(from, 8)}, {read<std::int64_t>(to, 0), read<std::int64_t>(to, 8)},
+                  nullptr, nullptr, 0, kSupplies | read<std::uint16_t>(to, 0x10)};
+    return search(supplies, key, path, [&](Path& into) { return native_find(country, from, to, into); });
+}
+
+bool on_march(const void* finder, Path& path) {
+    if (!thinking || path.moves || path.cost || path.distance || read<const void*>(finder, 0) != at<const void*>(0x1067315d8)) return native_march(finder, path);
+    const auto* army = read<const void*>(finder, 0x98);
+    // Land or sea, twice, whether borders matter, and whether the army has lost its country.
+    const auto rules = read<std::uint8_t>(finder, 0x2c) | (read<std::uint32_t>(finder, 0xa0) & 0xff) << 8 | std::uint32_t{read<std::uint8_t>(finder, 0xcc)} << 16 |
+                       (read<std::uint8_t>(army, 0xf8) & 1u) << 24;
+    const Key key{read<const void*>(finder, 0xb8), {path.from.position[0], path.from.position[1]}, {path.to.position[0], path.to.position[1]},
+                  path.from.node, path.to.node, read<std::int64_t>(finder, 0x30), rules};
+    return search(marches, key, path, [&](Path& into) { return native_march(finder, into); });
 }
 
 void on_goal(const void* goal, const void* spending, void* commands, void* random) {
     const bool outer = thinking;  // a worker that waits may take on another goal
     memo.clear();
+    ++thoughts;
     thinking = !multiplayer();
     native_goal(goal, spending, commands, random);
     thinking = outer;
+    ++thoughts;
     memo.clear();
 }
 
@@ -166,13 +198,17 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
     if (const char* text = std::getenv("V3PERF_SHADOW")) shadow = std::strtoull(text, nullptr, 10);
     symbols.push_back({"__ZN14NTravelNetwork19FindSupplyRoutePathERK8CCountryRK15STravelPositionS5_RNS_5SPathE", &find_at});
     symbols.push_back({"__ZNK7CAIGoal22CheckForWantedCommandsERK20SAISpendingVariablesR9CPdxArrayI17CPdxScopedPtrImplI18CJominiCommandBaseLb0EEiER12CCrudeRandom", &goal_at});
-    hooks.push_back({&find_at, reinterpret_cast<void*>(on_find), reinterpret_cast<void**>(&native)});
+    symbols.push_back({"__ZN14NTravelNetwork11CPathfinder8FindPathERNS_5SPathE", &march_at});
+    hooks.push_back({&find_at, reinterpret_cast<void*>(on_find), reinterpret_cast<void**>(&native_find)});
+    hooks.push_back({&march_at, reinterpret_cast<void*>(on_march), reinterpret_cast<void**>(&native_march)});
     hooks.push_back({&goal_at, reinterpret_cast<void*>(on_goal), reinterpret_cast<void**>(&native_goal)});
 }
 
+std::uint64_t thought() { return thinking ? thoughts : 0; }
+
 void report() {
-    log("route_memo calls=%llu repeats=%llu checked=%llu mismatched=%llu", calls.load(), repeats.load(), checked.load(), mismatched.load());
-    split.report("route_memo");
+    supplies.report("route_memo supply");
+    marches.report("route_memo march");
 }
 
 } // namespace v3mac::route_memo

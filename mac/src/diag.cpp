@@ -38,8 +38,17 @@ void add(Lock& lock, std::uint64_t wall) { lock.wall += wall, ++lock.calls, lock
 // their threads, better scheduling cannot help.
 using Goal = void (*)(const void* goal, const void*, void*, void*);
 Goal goal_original;
-struct GoalRow { std::uint64_t calls, wall, worst; std::uint32_t country; } goals[64];
+struct GoalRow { std::uint64_t calls, wall, worst, longest; std::uint32_t country; } goals[64];
 std::uint64_t round_sum, round_worst, sums, worsts;  // of this UpdateAI; of all of them
+unsigned round_type;                                  // of the longest goal
+
+// The parts of a long tick: that is a pause somebody can feel.
+using Tick = void (*)(void* state, int hours);
+Tick tick_original;
+struct Part { const void* type; std::uint64_t wall; };
+std::vector<Part> parts;  // simulation thread only
+constexpr std::uint64_t kLongTick = 300'000'000;
+constexpr std::size_t kParts = 8;
 
 std::uint64_t now() { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
 
@@ -70,11 +79,28 @@ void execute(void* state, void* task) {
     row.wall += wall;
     row.wait += waited;
     row.worst = std::max(row.worst, wall);
-    sums += round_sum, worsts += round_worst;
+    sums += round_sum, worsts += round_worst, goals[round_type].longest += round_worst;
     round_sum = round_worst = 0;
     pthread_mutex_unlock(&mutex);
-    if (wall > 1'000'000'000) log("diag slow %.2fs wait %.2fs %s", wall / 1e9, waited / 1e9, name(type).c_str());
+    parts.push_back({type, wall});
     waited += outer;
+}
+
+std::string short_name(const void* type) {
+    const auto full = name(type);
+    return full.compare(0, 10, "CTickTask_") ? full : full.substr(10);
+}
+
+void tick(void* state, int hours) {
+    parts.clear();
+    const auto begin = now();
+    tick_original(state, hours);
+    const auto wall = now() - begin;
+    if (wall < kLongTick) return;
+    std::sort(parts.begin(), parts.end(), [](const Part& a, const Part& b) { return a.wall > b.wall; });
+    std::string text;
+    for (std::size_t i = 0; i < std::min(kParts, parts.size()); ++i) text += ", " + short_name(parts[i].type) + " " + std::to_string(parts[i].wall / 1'000'000);
+    log("diag long tick %llu ms%s", wall / 1'000'000, text.c_str());
 }
 
 void wait(const void* self) {
@@ -89,10 +115,12 @@ void goal(const void* self, const void* a, void* b, void* c) {
     goal_original(self, a, b, c);
     const auto wall = now() - begin;
     pthread_mutex_lock(&mutex);
-    auto& row = goals[read<std::uint32_t>(self, 0xc) & 63];
+    const auto type = read<std::uint32_t>(self, 0xc) & 63;
+    auto& row = goals[type];
     ++row.calls, row.wall += wall;
     if (wall > row.worst) row.worst = wall, row.country = read<std::uint32_t>(read<const void*>(self, 0x10), 0x4c);
-    round_sum += wall, round_worst = std::max(round_worst, wall);
+    round_sum += wall;
+    if (wall > round_worst) round_worst = wall, round_type = type;
     pthread_mutex_unlock(&mutex);
 }
 
@@ -110,7 +138,9 @@ void take(void* lock, int access, int status, const char* reason) {
 } // namespace
 
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
-    static void *execute_at, *wait_at, *retake_at, *take_at, *goal_at;
+    static void *execute_at, *wait_at, *retake_at, *take_at, *goal_at, *tick_at;
+    symbols.push_back({"__ZN10CGameState15HandleDailyTickEi", &tick_at});
+    hooks.push_back({&tick_at, reinterpret_cast<void*>(tick), reinterpret_cast<void**>(&tick_original)});
     symbols.push_back({"__ZNK7CAIGoal22CheckForWantedCommandsERK20SAISpendingVariablesR9CPdxArrayI17CPdxScopedPtrImplI18CJominiCommandBaseLb0EEiER12CCrudeRandom", &goal_at});
     hooks.push_back({&goal_at, reinterpret_cast<void*>(goal), reinterpret_cast<void**>(&goal_original)});
     symbols.push_back({"__ZN12_GLOBAL__N_115ExecuteTickTaskER10CGameStateR15CJominiTickTask", &execute_at});
@@ -140,7 +170,7 @@ void report() {
     log("diag AI goals: %.2fs of work, longest goal of each update adds up to %.2fs", sums / 1e9, worsts / 1e9);
     for (int i = 0; i < 64; ++i)
         if (const auto& g = goals[i]; g.wall > 20'000'000)
-            log("diag goal type %2d %7.2fs worst %7.1fms (country %u) calls %6llu", i, g.wall / 1e9, g.worst / 1e6, g.country & 0xffffff, g.calls);
+            log("diag goal type %2d %7.2fs, %6.2fs as the longest, worst %7.1fms (country %u) calls %6llu", i, g.wall / 1e9, g.longest / 1e9, g.worst / 1e6, g.country & 0xffffff, g.calls);
 }
 
 } // namespace v3mac::diag

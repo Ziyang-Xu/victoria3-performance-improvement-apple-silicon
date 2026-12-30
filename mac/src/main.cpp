@@ -28,7 +28,10 @@ Feature features[] = {
     {"prestige_cost", prestige_cost::collect, prestige_cost::report},
     {"sol_modifiers", sol_modifiers::collect, sol_modifiers::report},
     {"pop_strength", pop_strength::collect, pop_strength::report},
+    {"votes", votes::collect, votes::report},
+    {"movement_support", movement_support::collect, movement_support::report},
     {"goods_pool", goods_pool::collect, goods_pool::report},
+    {"journal_find", journal_find::collect, journal_find::report},  // before invest, which keeps its answers
     {"invest", invest::collect, invest::report},
     {"invest_parallel", invest_parallel::collect, invest_parallel::report},
     {"order_memo", order_memo::collect, order_memo::report},  // before queue_valid, which looks at who calls
@@ -47,6 +50,9 @@ Feature features[] = {
     {"ship_usage", ship_usage::collect, ship_usage::report},
     {"path_reach", path_reach::collect, path_reach::report},
     {"route_memo", route_memo::collect, route_memo::report},
+    {"pop_orders", pop_orders::collect, pop_orders::report},
+    {"script_checks", script_checks::collect, script_checks::report},
+    {"law_memo", law_memo::collect, law_memo::report},  // needs route_memo for its thought()
     {"unit_supply", unit_supply::collect, unit_supply::report},
     {"unit_modifier", unit_modifier::collect, unit_modifier::report},
     {"modifier_add", modifier_add::collect, modifier_add::report},
@@ -60,6 +66,7 @@ Feature features[] = {
     {"save_zip", save_zip::collect, save_zip::report},
     {"balance", balance::collect, balance::report},
     {"load_guard", load_guard::collect, load_guard::report},
+    {"sound_guard", sound_guard::collect, sound_guard::report},
     {"pace", pace::collect, pace::report, pace::start},
     {"frame_pace", frame_pace::collect, frame_pace::report},  // these two need pace for its idle()
     {"gui_pace", gui_pace::collect, gui_pace::report},

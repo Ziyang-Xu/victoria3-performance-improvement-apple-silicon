@@ -68,6 +68,11 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
 }
 
+namespace v3mac::movement_support {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
 namespace v3mac::goods_pool {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
@@ -90,6 +95,7 @@ void report();
 // change anywhere, and one that changes when something is queued in the region of a state. 0 otherwise.
 std::uint64_t round();
 std::uint64_t change_near(const void* state);
+std::uint64_t values();  // the same for modifiers, prices and buildings: changes when a building is added or sold
 }
 
 namespace v3mac::legitimacy {
@@ -161,6 +167,32 @@ void report();
 namespace v3mac::route_memo {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
+std::uint64_t thought();  // a new number for each AI goal this thread thinks about, 0 in between
+}
+
+namespace v3mac::votes {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
+namespace v3mac::journal_find {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
+namespace v3mac::script_checks {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
+namespace v3mac::pop_orders {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
+namespace v3mac::law_memo {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
 }
 
 namespace v3mac::migration_table {
@@ -184,6 +216,11 @@ void report();
 }
 
 namespace v3mac::load_guard {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
+namespace v3mac::sound_guard {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
 }

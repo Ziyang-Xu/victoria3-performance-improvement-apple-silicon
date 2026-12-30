@@ -195,6 +195,7 @@ void on_task(void* self, std::uint64_t range) {
 } // namespace
 
 std::uint64_t round() { return running.load(std::memory_order_acquire) ? memo.term : 0; }
+std::uint64_t values() { return running.load(std::memory_order_acquire) ? memo.round : 0; }
 std::uint64_t change_near(const void* state) { return change_in(state); }
 
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {

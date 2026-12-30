@@ -35,6 +35,21 @@ int main() {
     }
     p.now += 50;
     CHECK(rest.keep(p, 200) && !rest.keep(p, 0));
+
+    for (const int rate : {10, 30, 60}) for (const bool idle : {true, false}) {  // no time gets lost, and steps have a limit
+        Steps steps;
+        double sum = 0;
+        int taken = 0;
+        for (int i = 0; i < rate * 10; ++i) {
+            const double step = steps.take(1. / rate, true, idle);
+            sum += step, taken += step != 0;
+            CHECK(step < .2 + 1. / rate);
+        }
+        CHECK(sum > 9.8 && sum < 10.001 && taken <= (idle ? 67 : 112));
+    }
+    Steps steps;
+    CHECK(steps.take(.03, false, true) == .03 && steps.take(.03, true, true) == 0 && steps.take(.03, false, true) == .06);
+    CHECK(steps.take(0, false, true) == 0 && steps.take(0, true, true) == 0);
     std::printf("map_pace_test: %d checks, %d failures\n", checks, failures);
     return failures != 0;
 }
