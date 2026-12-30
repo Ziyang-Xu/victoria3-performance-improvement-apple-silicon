@@ -30,6 +30,7 @@ Feature features[] = {
     {"pop_strength", pop_strength::collect, pop_strength::report},
     {"votes", votes::collect, votes::report},
     {"movement_support", movement_support::collect, movement_support::report},
+    {"hire_room", hire_room::collect, hire_room::report},
     {"goods_pool", goods_pool::collect, goods_pool::report},
     {"journal_find", journal_find::collect, journal_find::report},  // before invest, which keeps its answers
     {"invest", invest::collect, invest::report},

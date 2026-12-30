@@ -1,6 +1,6 @@
 # 移植进度：与 Windows 版逐项对照
 
-对照对象是上游 `v0.5.2`（清单见 [ARCHITECTURE.md](../../docs/ARCHITECTURE.md) 第 2 节）。**Mac 版没有复现全部功能。** 它保证的是模拟结果与未打补丁的游戏一致，不是功能与 Windows 版相同。
+对照对象是上游 `v0.5.3`（清单见 [ARCHITECTURE.md](../../docs/ARCHITECTURE.md) 第 2 节）。**Mac 版没有复现全部功能。** 它保证的是模拟结果与未打补丁的游戏一致，不是功能与 Windows 版相同。
 
 **范围**：只针对无 Mod 的原版、只开 Victorian Century，以及 Victorian Century 加 Morgenröte（连同两者的兼容补丁）的游戏，其他 Mod 组合不测试。联机功能不移植，联机时补丁自动走原版。
 
@@ -43,6 +43,9 @@
 | `V3Scheduler.dll` | 不做 | 依赖 Windows CPU Sets 和 EcoQoS |
 | `V3Memory.dll` | 不做 | 同样的 mimalloc 选项在 Mac 上不省内存，见下文“内存” |
 | v0.5.2 的临时内存项（地图边界、城市地图段复用、寻路和建造估价的暂存、模型缓冲共享） | 不做 | 只降低 Windows 上的提交峰值，上游未确认提速。Mac 上多占 1 GB 冷内存也测不出变慢，见下文“内存” |
+| v0.5.3 的着色器反射、字体映射、纹理去重 | 不做 | 针对 DirectX 11 和 Windows 的提交内存，上游实测速度持平 |
+| `building_eval_fast` | 不做 | 建筑估价时少做两次原子加减。上游 60 天约 99 万次调用，按每次原子加减 20 纳秒估算，总共只省约 0.04 秒 |
+| `load_crash_guard` | 已覆盖 | 与 `load_guard` 修的是同一处空指针 |
 | 投资计时诊断（PR #16） | 不做 | Windows 诊断工具，Mac 用 `sample` 和 `V3PERF_SPLIT` |
 
 表中占比来自一份 1897 年的 8 Mod 存档。当前两个场景的分布不同（只有 `pace` 节流、尚无 `frame_pace` 时采样，占模拟线程的墙钟时间）：
@@ -59,7 +62,7 @@
 | 修正器 | 4.9% | 1.4% |
 | 人口增长 | 3.0% | 2.5% |
 
-**Mac 版独有**：`unit_supply`、`unit_count`（部队单位去重）、`naval`（海军登陆）、`goods`（商品读取）、`db_access`（数据库读取）、`ship_usage`（顶栏造船用量）、`profession_cap`（职业人数上限）、`unit_number`（部队编号）、`dead_pop`（合并人口的除名）、`order_memo`（建造效率、成本和旧订单的校验）、`map_pace`（镜头静止时的地图和烟尘）、`law_memo`（条约里的法律）、`journal_find`（日志查找）、`script_checks`（脚本条件的类型检查）、`votes`（选举计票）、`movement_support`（政治运动的支持者）、`pop_orders`（州消费汇总）、`sound_guard`（停不下来的音效）、`gui_counts`（军队标记和舰船数）、`goods_pool`（商品表运算）、`prestige_cost`（特色商品比例）、`sol_modifiers`（生活水平加成）、`pop_strength`（政治力量）、`unit_modifier`（部队数值）、`flag_strings`（标记文字）、`legitimacy`（合法性）、`army_power`（批量调动的军队战力）、`migration_table`（移民目的地）、`balance`（按耗时和核心快慢分派）、`load_guard`（修复载入时的崩溃）。它们是在 Mac 上采样发现的热点。
+**Mac 版独有**：`unit_supply`、`unit_count`（部队单位去重）、`naval`（海军登陆）、`goods`（商品读取）、`db_access`（数据库读取）、`ship_usage`（顶栏造船用量）、`profession_cap`（职业人数上限）、`unit_number`（部队编号）、`dead_pop`（合并人口的除名）、`order_memo`（建造效率、成本和旧订单的校验）、`map_pace`（镜头静止时的地图和烟尘）、`law_memo`（条约里的法律）、`journal_find`（日志查找）、`script_checks`（脚本条件的类型检查）、`votes`（选举计票）、`hire_room`（招工名额）、`movement_support`（政治运动的支持者）、`pop_orders`（州消费汇总）、`sound_guard`（停不下来的音效）、`gui_counts`（军队标记和舰船数）、`goods_pool`（商品表运算）、`prestige_cost`（特色商品比例）、`sol_modifiers`（生活水平加成）、`pop_strength`（政治力量）、`unit_modifier`（部队数值）、`flag_strings`（标记文字）、`legitimacy`（合法性）、`army_power`（批量调动的军队战力）、`migration_table`（移民目的地）、`balance`（按耗时和核心快慢分派）、`load_guard`（修复载入时的崩溃）。它们是在 Mac 上采样发现的热点。
 
 ## 画面与模拟的相互等待
 
@@ -201,6 +204,8 @@
 
 - **成批取数据**。逐个人口的循环大多不是算得慢，而是在等内存：人口、人数和购物清单散在各处，每个人口要等三四次，一次约 100 纳秒。`pop_orders` 只去掉多余的复制时省 22–25%；改成每 32 个人口一批，先发出整批的预取，再开始计算，省到 60–70%。`votes`、`pop_strength`、`movement_support` 用同一个办法，省 80–86%。预取不改变任何计算，对结果没有影响。能用的前提是下一步要读的地址已经知道：先取人口，再取人口指向的数据，一步一批。
 - **成批取数据也有不灵的时候。** 战斗伤亡后分配受抚养人口（`CState::DistributeDependents`）看起来一样，采样也落在读取指令上，但一场战斗会对同一个州连续调用几十次，数据早已在缓存里。先预取再调原版反而慢 25%，整段重写也只快 11–19%，折合全局不到 1%，没有采用。动手之前先看同一批数据是不是刚被读过。
+- **合并人口也不值得预取。** `CPop::MergePopsImpl` 每次要改动十几列数据，看起来适合预取，实测只快 5%：每次合并本身要算 3–5 微秒，等内存只占小头。
+- **藏在最大一份里的重复比对**。每周招工按州并行，全体要等最大的州。那里的 `CollectTransfers` 让每个空缺职位看遍全州人口，又为每个候选人把楼里的人口重新比对一遍，看能否并入其中一个；一个州一周要比对 670 万次。候选人能并入的只可能是同职业的人口，所以 `hire_room` 每个职位只列一次。平均只省三成，最大的州却省一半以上，而决定耗时的正是它。**找这类问题要看最慢的一份在做什么，看总和会漏掉。** 比对循环内联在函数中间，挂钩点设在循环的入口。
 - **脚本条件的例行检查**。原版 1880 年，脚本求值占全部逻辑计算的 28%，VC 加 Morgenröte 占 21%。每求一个条件（`CJominiTrigger::EvaluateInternal`），原版先问三件事：现在能不能问、对象类型对不对、对象还在不在。前两件只取决于条件的类，却每次重新计算，`owner` 这个链接还要把它接受的 19 种类型重新登记一遍。`script_checks` 按虚表地址记住答案，第三件照常检查；任何一项不满足就交回原版，由它报错。只缓存两种函数：指令里只有“装入常数、返回”的，和一份逐个反汇编确认过的名单。其余的类照旧每次询问，所以换 Mod 不受影响。校验 `CScopeObjectReference` 时只能比较低 16 位的类型和后面的值，中间是未初始化的空隙。
 - **日志**。脚本条件 `has_journal_entry` 在 VC 加 Morgenröte 里占全部逻辑计算的 3.7%。每个国家有几百条日志（含未激活的），原版逐条查对象、比种类。`journal_find` 给每个国家建一张“种类到位置”的表。原版新增日志总加在末尾，删除时保持其余的次序，所以“条数和最后一条都没变”就等于整张名单没变。读入另一份存档时全部作废，查到的日志还要核对一次种类。
 

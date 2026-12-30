@@ -73,6 +73,11 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
 }
 
+namespace v3mac::hire_room {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
 namespace v3mac::goods_pool {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
