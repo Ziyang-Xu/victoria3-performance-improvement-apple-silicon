@@ -242,17 +242,17 @@ bool counting() {
     return value;
 }
 
-bool enabled(const char* feature) {
-    const char* off = std::getenv("V3PERF_OFF");
-    if (!off) return true;
-    std::string_view rest = off;
+bool listed(const char* variable, std::string_view name, bool unset) {
+    const char* text = std::getenv(variable);
+    if (!text) return unset;
+    std::string_view rest = text;
     while (!rest.empty()) {
         const auto comma = rest.find(',');
         const auto item = rest.substr(0, comma);
-        if (item == feature || item == "all") return false;
+        if (item == name || item == "all") return true;
         rest = comma == rest.npos ? std::string_view{} : rest.substr(comma + 1);
     }
-    return true;
+    return false;
 }
 
 } // namespace v3mac

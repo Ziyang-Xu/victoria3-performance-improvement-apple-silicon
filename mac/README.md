@@ -28,6 +28,7 @@ python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
 | `migration_lookup` | 移民计算查一个文化的数值时，不再复制整张表 | 否，与原版逐项比对 |
 | `profession_cap` | 缓存职业人数上限的对数计算 | 否，与原版逐项比对 |
 | `pop_set` | 从利益集团和政治运动里移除人口时，用向量指令查找，不再逐个比较 | 否，与原版逐项比对 |
+| `dead_pop` | 人口合并后要从国家和文化的名单里除名，用向量指令查找，不再逐个比较 | 否，与原版逐项比对 |
 | `migration_sort` | 移民目标州排序时，每个州只评分一次 | 否，与原版逐项比对 |
 | `migration_scan` | 给每个目标州挑选移民时，不再每次从头检查全州人口，每个文化只筛选一次 | 否，与原版逐项比对 |
 | `movement_predict` | 判断新政治运动的支持率是否达标时，从影响最大的人口算起，结论已定就停 | 否，与原版逐项比对 |
@@ -39,6 +40,7 @@ python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
 | `unit_supply` | 计算军队补给需求时，同一支部队里相同的单位只算一次，再乘以数量 | 否，与原版逐项比对 |
 | `unit_count` | 统计征召兵实力时，每支部队只点一次名，不再为每个兵种各点一遍 | 否，与原版逐项比对 |
 | `state_trades` | 各州选择贸易时，每个国家禁止哪些商品只查一次条约；试算收入时不再复制整套商品表 | 否，与原版逐项比对 |
+| `substitution` | 预测替代消费时只取该需求用到的几种商品，不再每次复制整张供给表 | 否，与原版逐项比对 |
 | `token_write` | 写存档时，每写一个两字节的标记都要取一次全局锁，几个线程在这里互相等。改为不取锁，直接读出那个启动后就不再变的数 | 否，写出的内容相同 |
 | `save_zip` | 存档由所有核心一起压缩，原版实际只有三个线程在压。分块方式和压缩级别不变，文件大小不变 | 否，解压后的内容相同，原版可以直接读取 |
 | `unit_number` | 新部队编号由排序查找改为线性查找 | 否，与原版逐项比对 |
@@ -59,8 +61,8 @@ python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
 | `V3PERF_PACE_MS=0..100` | 无操作时的间隔，`0` 关闭，默认 50 |
 | `V3PERF_GUI_MS=0..1000` | 无操作时界面数值的刷新间隔，`0` 关闭，默认 200 |
 | `V3PERF_PACE_ALWAYS=1` | 测速用：忽略键鼠输入 |
-| `V3PERF_SHADOW=N` | 每 N 次调用让原版同时计算并比对，日志中 `mismatched` 必须为 0 |
-| `V3PERF_SPLIT=1` | 同一局里让原版与新代码轮流处理调用，分别计时（支持 `pop_set`、`migration_sort`、`migration_scan`、`movement_predict`、`queue_valid`、`ship_usage`、`path_reach`、`route_memo`、`unit_supply`、`unit_count`、`state_trades`、`yield`）；`db_access` 改为启动后测一次单次调用的耗时 |
+| `V3PERF_SHADOW=N` | 每 N 次调用让原版同时计算并比对，日志中 `mismatched` 必须为 0。`V3PERF_SHADOW_ONLY=功能,功能` 只校验指定的功能，快得多 |
+| `V3PERF_SPLIT=1` | 同一局里让原版与新代码轮流处理调用，分别计时（支持 `pop_set`、`migration_sort`、`migration_scan`、`movement_predict`、`queue_valid`、`ship_usage`、`path_reach`、`route_memo`、`unit_supply`、`unit_count`、`state_trades`、`substitution`、`yield`）；`db_access` 改为启动后测一次单次调用的耗时 |
 | `V3PERF_DIAG=1` | 启用 `diag` |
 | `V3PERF_TEST_PORTRAIT=10:人物,人物…` | 测试用：从第 10 个 tick 起，每个 tick 替界面发一条肖像命令，人物填存档 `character_manager` 里的编号 |
 | `V3PERF_TEST_SAVE=N` | 测试用：每次自动存档前，先写 N 份玩家平时得到的那种二进制压缩存档（`played.v3`），并在日志里记录耗时 |
@@ -93,7 +95,7 @@ python3 mac/scripts/ab.py 场景 --rounds 3 native old:V3PERF_OFF=pop_set new:V3
 ## 开发要点
 
 - **代码页**：原地改写后无法恢复可执行权限。复制整页、改副本，再用 `mach_vm_remap` 覆盖。
-- **被内联的循环也能替换**：把挂钩点放在循环头，用 `naked` 跳板取出寄存器里的循环变量，处理后跳回原函数的指定位置，见 `migration_scan.cpp`。前提是没有别的分支跳进被改写的 16 字节，且该处没有正在使用的调用者保存寄存器（紧跟着一条 `bl` 就能保证）。
+- **被内联的循环也能替换**：把挂钩点放在循环头，用 `naked` 跳板取出寄存器里的循环变量，处理后跳回原函数的指定位置，见 `migration_scan.cpp` 和 `dead_pop.cpp`。前提是没有别的分支跳进被改写的 16 字节，且该处没有正在使用的调用者保存寄存器（紧跟着一条 `bl` 就能保证）。
 - **照抄字段读取时注意前变址**：`ldr x8, [x0, #8]!` 会同时改写 `x0`，后面的虚调用对象是 `+8` 处的子对象。漏掉它会调到别的虚函数。
 - **返回值只用来和门槛比较时，不必算出精确值**：先看调用处怎么用，再决定能否用上下界提前结束，见 `movement_predict.hpp`。
 - **不能让主循环整体睡眠来限帧**：下一个 tick 的命令由主循环每圈发出（`PostPartialDailyTickCommand`）。在画面函数里等满 50 ms，模拟就被锁成每 50 ms 一个 tick。只跳过画面、让循环继续转才对，见 `frame_pace.cpp`。

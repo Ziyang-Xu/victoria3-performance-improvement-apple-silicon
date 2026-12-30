@@ -30,7 +30,7 @@
 | `wait` | 已覆盖 | `yield`。上游改成短自旋；Mac 上的问题不同，是 `sched_yield` 会压低调用者的优先级，换一种让出方式即可。收益小，主要是减少停顿 |
 | `yield_fast_skip` | 待测 | 调度类 |
 | `state_trades_fast` | 已覆盖 | `state_trades`，见下文“州贸易” |
-| `market_delta_fast`、`goods_price_fast` | 部分 | 经济类 |
+| `market_delta_fast`、`goods_price_fast` | 部分 | 经济类。州贸易试算价格时最贵的替代消费预测由 `substitution` 处理 |
 | `fast_isqrt` | 待测 | 定点数开方 |
 | `supply_astar_fast` | 已覆盖 | `path_reach` 和 `route_memo`。上游在一轮 `UpdateAI` 内缓存路线和通行权。Mac 版先从目的地反向判断是否走得通，能走通的再在同一目标内缓存，见下文“AI 的军队” |
 | `astar_fast` | 部分 | 单一海路或陆路的搜索（`FindPathImpl`）。走不通的由 `path_reach` 提前返回，能走通的仍是原版算法 |
@@ -58,7 +58,7 @@
 | 修正器 | 4.9% | 1.4% |
 | 人口增长 | 3.0% | 2.5% |
 
-**Mac 版独有**：`unit_supply`、`unit_count`（部队单位去重）、`goods`（商品读取）、`db_access`（数据库读取）、`ship_usage`（顶栏造船用量）、`profession_cap`（职业人数上限）、`unit_number`（部队编号）。它们是在 Mac 上采样发现的热点。
+**Mac 版独有**：`unit_supply`、`unit_count`（部队单位去重）、`goods`（商品读取）、`db_access`（数据库读取）、`ship_usage`（顶栏造船用量）、`profession_cap`（职业人数上限）、`unit_number`（部队编号）、`dead_pop`（合并人口的除名）。它们是在 Mac 上采样发现的热点。
 
 ## 画面与模拟的相互等待
 
@@ -108,6 +108,7 @@
 
 - **条约检查**占这项的五分之一。每试一种商品，都要遍历该国全部条约和条款。条约在整个更新期间不变，所以按“国家＋商品”只查一次。
 - **试算收入**时，原版把 8 张商品表全部复制一份，只为给其中两张各加一个数。`goods_view.hpp` 提供一个临时视图：其余的表直接引用原数据，只给要改的两张各准备一份数组。视图只能传给只读的函数，也不能让游戏析构它。
+- **替代消费预测**（`substitution`）又占这项的三成：一种商品的供给变化后，要估算同一需求里各商品的份额如何移动。原版先复制整张供给表再改一两个数，而每种需求只涉及几种商品，直接取数即可；供给没变的商品也不用算第二遍。
 - 加到恰好为零、并且这张表带有特色商品明细时，原版会顺带删除明细，这种情况交给原版。
 
 ## 自动存档

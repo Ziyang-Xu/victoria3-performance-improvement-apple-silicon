@@ -2,6 +2,7 @@
 // Injection runtime for the native arm64 build of Victoria 3 on macOS.
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 #include <vector>
 
 namespace v3mac {
@@ -48,6 +49,7 @@ void log(const char* format, ...) __attribute__((format(printf, 1, 2)));
 // Counters on paths shared by all workers cost more than the work saved, so they only run with
 // V3PERF_SHADOW, V3PERF_DIAG or V3PERF_SPLIT.
 bool counting();
-bool enabled(const char* feature);  // false when listed in V3PERF_OFF (comma separated) or V3PERF_OFF=all
+// Whether an environment variable with a comma separated list, or "all", names `name`.
+bool listed(const char* variable, std::string_view name, bool unset);
 
 } // namespace v3mac

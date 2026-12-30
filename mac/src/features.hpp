@@ -67,6 +67,11 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
 }
 
+namespace v3mac::dead_pop {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
 namespace v3mac::migration_sort {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
@@ -124,6 +129,11 @@ void report();
 }
 
 namespace v3mac::state_trades {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
+namespace v3mac::substitution {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
 }

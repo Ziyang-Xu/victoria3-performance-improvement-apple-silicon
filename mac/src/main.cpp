@@ -29,6 +29,7 @@ Feature features[] = {
     {"profession_cap", profession_cap::collect, profession_cap::report},
     {"unit_number", unit_number::collect, unit_number::report},
     {"pop_set", pop_set::collect, pop_set::report},
+    {"dead_pop", dead_pop::collect, dead_pop::report},
     {"migration_sort", migration_sort::collect, migration_sort::report},
     {"migration_scan", migration_scan::collect, migration_scan::report},
     {"movement_predict", movement_predict::collect, movement_predict::report},
@@ -40,6 +41,7 @@ Feature features[] = {
     {"unit_supply", unit_supply::collect, unit_supply::report},
     {"unit_count", unit_count::collect, unit_count::report},
     {"state_trades", state_trades::collect, state_trades::report},
+    {"substitution", substitution::collect, substitution::report},
     {"token_write", token_write::collect, token_write::report},
     {"save_zip", save_zip::collect, save_zip::report},
     {"pace", pace::collect, pace::report, pace::start},
@@ -73,8 +75,14 @@ __attribute__((constructor)) void start() {
     std::vector<Symbol> symbols;
     std::vector<Hook> hooks;
     std::string names;
+    counting();  // decided before the loop below edits the environment
+    const char* every = std::getenv("V3PERF_SHADOW");
+    const std::string shadow = every ? every : "";
     for (auto& f : features) {
-        if (!(f.on = f.opt_in ? std::getenv(f.opt_in) != nullptr : enabled(f.name))) continue;
+        if (!(f.on = f.opt_in ? std::getenv(f.opt_in) != nullptr : !listed("V3PERF_OFF", f.name, false))) continue;
+        const bool checks = !shadow.empty() && listed("V3PERF_SHADOW_ONLY", f.name, true);
+        if (checks) setenv("V3PERF_SHADOW", shadow.c_str(), 1);
+        else unsetenv("V3PERF_SHADOW");
         f.collect(symbols, hooks);
         names += names.empty() ? "" : ",";
         names += f.name;
