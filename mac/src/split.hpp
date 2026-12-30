@@ -29,6 +29,9 @@ public:
         if (std::popcount(turn_.fetch_add(1, std::memory_order_relaxed)) & 1) time(sides_[1], work, ours);  // no fixed rhythm: many calls come in one
         else time(sides_[0], work, native);
     }
+    // For work whose halves cannot alternate from call to call: the caller says which one it is.
+    template<class Call>
+    void one(bool ours, std::uint64_t work, Call&& call) { time(sides_[ours], work, call); }
     // For rare, expensive calls without side effects: times both on the same input.
     template<class Native, class Ours>
     void both(std::uint64_t work, Native&& native, Ours&& ours) {

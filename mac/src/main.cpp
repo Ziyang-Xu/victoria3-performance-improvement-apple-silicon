@@ -43,6 +43,7 @@ Feature features[] = {
     {"unit_number", unit_number::collect, unit_number::report},
     {"pop_set", pop_set::collect, pop_set::report},
     {"dead_pop", dead_pop::collect, dead_pop::report},
+    {"day_lists", day_lists::collect, day_lists::report},
     {"migration_sort", migration_sort::collect, migration_sort::report},
     {"migration_table", migration_table::collect, migration_table::report},  // migration_scan hooks the same function and must run first
     {"migration_scan", migration_scan::collect, migration_scan::report},

@@ -138,6 +138,11 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
 }
 
+namespace v3mac::day_lists {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
 namespace v3mac::migration_sort {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
