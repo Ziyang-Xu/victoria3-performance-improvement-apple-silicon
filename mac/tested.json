@@ -1,0 +1,51 @@
+{
+ "game": "1.15.3",
+ "build": "27028128",
+ "uuid": "4ccf8ccb4765330ca3044636888a6558",
+ "dlc": [
+  "dlc001_preorder",
+  "dlc002_american_buildings",
+  "dlc003_melodies_for_the_masses",
+  "dlc004_voice_of_the_people",
+  "dlc006_voice_of_the_people_preorder",
+  "dlc007_ap1",
+  "dlc008_rp1",
+  "dlc009_trains_pack",
+  "dlc010_ep1",
+  "dlc011_ip2",
+  "dlc012_trade_ships_bonus_pack",
+  "dlc013_mp1",
+  "dlc014_ip3",
+  "dlc015_songs_of_the_homeland",
+  "dlc016_ip4",
+  "dlc017_warships_bonus_pack",
+  "dlc018_ep2",
+  "dlc019_ip5"
+ ],
+ "mods": {
+  "3219394272": {
+   "name": "Victorian Century",
+   "version": "",
+   "files": 663,
+   "bytes": 62647785
+  },
+  "3385002128": {
+   "name": "[1.15] Community Mod Framework",
+   "version": "1.68.2",
+   "files": 618,
+   "bytes": 140275069
+  },
+  "2889925770": {
+   "name": "[1.15] Morgenroete - Dawn of Flavor",
+   "version": "2.9.2d Zeppelin",
+   "files": 9210,
+   "bytes": 2608367815
+  },
+  "3790297516": {
+   "name": "ComPatch Morgenroete + Victorian Century",
+   "version": "1.13.11.1",
+   "files": 7,
+   "bytes": 528140
+  }
+ }
+}

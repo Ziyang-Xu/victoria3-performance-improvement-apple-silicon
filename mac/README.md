@@ -113,6 +113,7 @@ M4 MacBook Air 上，最高速、无人操作时与未打补丁的游戏交替�
 
 - [FEASIBILITY.md](docs/FEASIBILITY.md)：可行性分析与风险
 - [PORTING.md](docs/PORTING.md)：与 Windows 版逐项对照、后续顺序
+- **[UPDATING.md](docs/UPDATING.md)：游戏、DLC 或 Mod 更新后，怎样查出要改的代码、怎样校验**
 - [MEASUREMENTS.md](docs/MEASUREMENTS.md)：实测数据
 - [SIM_CANDIDATES.md](docs/SIM_CANDIDATES.md)：模拟线程热点的反汇编分析
 
@@ -283,7 +284,7 @@ python3 mac/scripts/ab.py 场景 --rounds 3 native old:V3PERF_OFF=pop_set new:V3
 - **`sched_yield` 在 macOS 上会降低优先级**：同一个核上有别的线程要跑时，调用者的优先级最长被压低 10 ms。`mac/scripts/yield_latency.c` 可以测出差别：12 个线程抢 10 个核时，超过 95% 的时间花在 1 ms 以上的停顿里，换成 `thread_switch(MACH_PORT_NULL, SWITCH_OPTION_NONE, 0)` 不到 1%。线程数不超过核数时差别不稳定。系统函数用 `__DATA,__interpose` 替换，不必改写代码，见 `yield.cpp`。
 - **采样会放大空转等待**：`sample` 反复暂停整个进程，正在互相等待的线程看上去等得更久。主线程等地图任务，采样显示占 15.5%，直接计时只有约 2%。看到大块的 `swtch_pri`、锁等待或系统调用，先用计时核实再动手。另一例：采样显示刷新界面时有 25% 的时间在登记文件监视（`FSEventStreamStart`），计时只有 52 次、共 8 毫秒，去掉它毫无效果。
 - **入口**：改写 16 字节，搬走 4 条指令。蹦床用 x17 返回，因此入口处若已写入 x16/x17、含字面量加载或 `bc.cond`，`relocate` 会拒绝，整批不安装。
-- **符号**：按函数名解析，见 `disasm.py find/show/callers`。全局变量没有稳定名字时用链接地址 `at<T>()`，由 `LC_UUID` 保证版本一致。
+- **符号**：按函数名解析，见 `disasm.py find/show/callers`。全局变量没有稳定名字时用链接地址 `at<T>()`，由 `LC_UUID` 保证版本一致。游戏更新后用 `check_update.py` 找出变了的函数和新地址，见 [UPDATING.md](docs/UPDATING.md)。
 - **不要覆盖正在被游戏映射的 dylib**。启动器和 `bench.py` 都先复制一份再注入。
 - **找“全体在等谁”用 `threads.py`**。它在游戏进程内每 2 毫秒同时抽查模拟线程、主线程和 12 个工作线程的调用栈，再把每个瞬间平分给当时在干活的线程。这样算出的占比就是墙钟：十个线程同时在做的事自动打一折，全体都在等的事全额计入；`narrow` 一栏是最多两个线程在忙的部分，只有它能全额省下来。`sample` 看不出这一点，还会反复暂停整个进程。
 

@@ -77,7 +77,8 @@ def verify():
         raise Problem(f'找不到游戏程序 {EXE}。')
     if game_uuid(EXE) != supported_uuid(SOURCE):
         raise Problem('游戏已更新，和补丁支持的版本不一致，本次不启动。\n'
-                      '想玩请直接从 Steam 启动原版；补丁要针对新版本重新验证后才能用。')
+                      '想玩请直接从 Steam 启动原版；补丁要针对新版本重新验证后才能用，\n'
+                      '步骤见 mac/docs/UPDATING.md，先运行 python3 mac/scripts/check_update.py。')
 
 
 def launch(arguments):
