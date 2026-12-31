@@ -135,6 +135,22 @@ inline std::int64_t price(const Pool& pool, const Pool& prices, std::int64_t sha
     return sum;
 }
 
+// CGoods::GetCost
+inline std::int64_t base_price(const void* good) {
+    const std::int64_t cost = read<std::int16_t>(good, 0x34);
+    return cost < 1 ? fixed::kOne : cost * fixed::kOne;
+}
+// What the pool costs at base prices.
+inline std::int64_t total_cost(const Pool& pool, const void* const* goods) {
+    std::int64_t sum = 0;
+    for (int word = 0; word < 2; ++word)
+        for (auto left = pool.bits[word]; left; left &= left - 1) {
+            const int good = word * 64 + std::countr_zero(left);
+            sum = fixed::wrap_add(sum, fixed::mul(pool.amounts[good], base_price(goods[good])));
+        }
+    return sum;
+}
+
 // Every amount and price that the calling thread asks about goes on this list too, until it is null.
 struct Priced { std::int64_t amount, price; };
 void note_prices(std::vector<Priced>* list);

@@ -17,20 +17,22 @@ using AddScaled = void (*)(Pool& pool, const Pool& more, std::int64_t factor);
 using Change = void (*)(Pool& pool, const void* good, std::int64_t by);
 using List = void (*)(const Pool& pool, Items& items);
 using Value = std::int64_t (*)(const void* pricing, const Pool& pool, std::int64_t share);
-void *plus_at, *minus_at, *scaled_at, *change_at, *list_at, *price_at;
+using Total = std::int64_t (*)(const Pool& pool);
+void *plus_at, *minus_at, *scaled_at, *change_at, *list_at, *price_at, *total_at;
 Combine native_plus, native_minus;
 AddScaled native_scaled;
 Change native_change;
 List native_list;
 Value native_price;
+Total native_total;
 Pool& (*copy)(Pool& pool, const Pool& other);
 Native game;
 
 std::uint64_t shadow = 0;
 thread_local std::uint64_t turn = 0;
 thread_local bool plain = false;  // inside the game's own code while it is timed or compared
-enum Kind { kPlus, kMinus, kScaled, kChange, kList, kPrice, kKinds };
-constexpr const char* kNames[kKinds] = {"goods_pool.plus", "goods_pool.minus", "goods_pool.scaled", "goods_pool.change", "goods_pool.list", "goods_pool.price"};
+enum Kind { kPlus, kMinus, kScaled, kChange, kList, kPrice, kTotal, kKinds };
+constexpr const char* kNames[kKinds] = {"goods_pool.plus", "goods_pool.minus", "goods_pool.scaled", "goods_pool.change", "goods_pool.list", "goods_pool.price", "goods_pool.total"};
 thread_local std::vector<Priced>* noted = nullptr;
 struct alignas(128) Counter { std::atomic<std::uint64_t> calls, declined; } counters[kKinds];
 std::atomic<std::uint64_t> checked, mismatched;
@@ -150,6 +152,19 @@ std::int64_t on_price(const void* pricing, const Pool& pool, std::int64_t share)
     return sum;
 }
 
+std::int64_t on_total(const Pool& pool) {
+    const auto goods = db_access::goods();
+    if (!goods.usable() || !all_exist(pool, goods.count())) return native_total(pool);
+    const auto* all = read<const void* const*>(goods.self, 0xb0);
+    if (!counting()) [[likely]] return total_cost(pool, all);
+    counters[kTotal].calls.fetch_add(1, std::memory_order_relaxed);
+    std::int64_t sum = 0;
+    if (Split::on()) return split[kTotal].run(1, [&] { sum = native_total(pool); }, [&] { sum = total_cost(pool, all); }), sum;
+    sum = total_cost(pool, all);
+    if (shadow && !(++turn % shadow)) compared(kTotal, sum == native_total(pool));
+    return sum;
+}
+
 } // namespace
 
 void note_prices(std::vector<Priced>* list) { noted = list; }
@@ -172,6 +187,7 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
     replace("__ZN10CGoodsPool6ChangeINSt3__14plusIvEEEEvRK6CGoods11CFixedPointT_", change_at, on_change, native_change);
     replace("__ZNK10CGoodsPool23BuildGoodsDataUnorderedER9CPdxArrayI10SGoodsDataiE", list_at, on_list, native_list);
     replace("__ZNK17CStatePricingData18GetProductionPriceERK10CGoodsPool11CFixedPoint", price_at, on_price, native_price);
+    replace("__ZNK10CGoodsPool18CalculateTotalCostEv", total_at, on_total, native_total);
 }
 
 void report() {

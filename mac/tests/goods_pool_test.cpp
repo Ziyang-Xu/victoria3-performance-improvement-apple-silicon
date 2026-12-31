@@ -102,6 +102,15 @@ int main() {
         ++checks;
         if (price(pool, more, factor) != cost) ++failures;
 
+        // what it costs at base prices, which are read from the goods
+        static std::int16_t base[128][0x1b];
+        static const void* described[128];
+        std::int64_t total = 0;
+        for (int g = 0; g < 128; ++g) described[g] = base[g], base[g][0x1a] = static_cast<std::int16_t>(g % 9 ? g * 5 : g / 9 - 3);
+        for (const auto& [good, amount] : result) total = fixed::wrap_add(total, fixed::mul(amount, std::max<std::int64_t>(base[good][0x1a], 1) * fixed::kOne));
+        ++checks;
+        if (total_cost(pool, described) != total) ++failures;
+
         // the same pool as a list, behind what is there already
         static std::uint8_t database[0xf40];
         std::vector<const void*> all(static_cast<std::size_t>(goods_count));
