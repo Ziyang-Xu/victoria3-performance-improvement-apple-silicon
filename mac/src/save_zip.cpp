@@ -1,5 +1,6 @@
 #include "save_zip.hpp"
 #include "features.hpp"
+#include "memory_file.hpp"
 #include "read.hpp"
 #include "runtime.hpp"
 #include <atomic>
@@ -21,7 +22,7 @@ std::atomic<std::uint64_t> packed, checked, mismatched;
 
 std::uint64_t on_deflate(void* from, void* to, std::uint32_t& crc, int level, int threads) {
     // Only files in memory, which saves are; anything small is not worth it.
-    if (read<const void*>(from, 0) != at(0x106c35ab8 + 16)) return native(from, to, crc, level, threads);
+    if (read<const void*>(from, 0) != memory_file::vtable()) return native(from, to, crc, level, threads);
     const void* blob = read<const void*>(from, 0x30);
     const auto* input = blob ? read<const std::uint8_t*>(blob, 0) : read<const std::uint8_t*>(from, 0x38);
     const int size = blob ? read<std::int32_t>(blob, 0xc) : read<std::int32_t>(from, 0x40);

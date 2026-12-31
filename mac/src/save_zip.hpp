@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <vector>
 #include <zlib.h>
@@ -73,6 +74,45 @@ inline bool verify(const std::uint8_t* input, std::size_t size, const std::vecto
     }
     inflateEnd(&z);
     return ok && at == size && status == Z_STREAM_END;
+}
+
+// Puts the size and checksum of an entry into an archive that was written while its data was still
+// missing. `hole` is where that data starts; it has since been inserted, so everything behind it lies
+// `size` bytes further than the archive says. False: this is not such an archive, nothing is changed.
+inline bool fill_in(std::uint8_t* archive, std::size_t length, std::size_t hole, std::uint32_t size, std::uint32_t crc) {
+    const auto word = [&](std::size_t at) { std::uint32_t v; std::memcpy(&v, archive + at, 4); return v; };
+    const auto half = [&](std::size_t at) { std::uint16_t v; std::memcpy(&v, archive + at, 2); return std::size_t{v}; };
+    const auto put = [&](std::size_t at, std::uint32_t v) { std::memcpy(archive + at, &v, 4); };
+    constexpr std::size_t kLocal = 30, kEntry = 46, kEnd = 22;
+    if (length < kEnd + kLocal || length > INT32_MAX || word(length - kEnd) != 0x06054b50) return false;
+    const std::size_t end = length - kEnd, count = half(end + 10);
+    const std::size_t directory = std::size_t{word(end + 16)} + size;
+    std::size_t mine = 0;  // the entry whose data belongs into the hole
+    for (const bool change : {false, true}) {
+        std::size_t at = directory;
+        for (std::size_t i = 0; i < count; ++i) {
+            if (at + kEntry > end || word(at) != 0x02014b50) return false;
+            const std::size_t local = word(at + 42);
+            if (change) {
+                if (at == mine) {
+                    put(at + 16, crc), put(at + 20, size);
+                    put(local + 14, crc), put(local + 18, size);
+                } else if (local >= hole) {
+                    put(at + 42, static_cast<std::uint32_t>(local + size));
+                }
+            } else if (local < hole) {
+                if (local + kLocal > hole || word(local) != 0x04034b50) return false;
+                if (local + kLocal + half(local + 26) + half(local + 28) == hole) {
+                    if (mine || word(at + 20) || word(local + 18)) return false;
+                    mine = at;
+                }
+            }
+            at += kEntry + half(at + 28) + half(at + 30) + half(at + 32);
+        }
+        if (at != end || !mine) return false;
+    }
+    put(end + 16, static_cast<std::uint32_t>(directory));
+    return true;
 }
 
 } // namespace v3mac::save_zip

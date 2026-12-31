@@ -92,7 +92,9 @@ Feature features[] = {
     {"state_trades", state_trades::collect, state_trades::report},
     {"substitution", substitution::collect, substitution::report},
     {"token_write", token_write::collect, token_write::report},
+    {"save_join", save_join::collect, save_join::report},
     {"save_zip", save_zip::collect, save_zip::report},
+    {"save_later", save_later::collect, save_later::report},  // needs to see a file before save_zip does
     {"balance", balance::collect, balance::report},
     {"load_guard", load_guard::collect, load_guard::report},
     {"read_ahead", read_ahead::collect, read_ahead::report, read_ahead::start},

@@ -3,6 +3,8 @@
 #include "../src/save_zip.hpp"
 #include <cstdio>
 #include <random>
+#include <string>
+#include <utility>
 
 using namespace v3mac::save_zip;
 
@@ -41,6 +43,59 @@ int main() {
             input.push_back(0);
             expect(!verify(input.data(), size + 1, pieces), "a missing byte is noticed");
         }
+
+    // Archives written with a hole where the data of one entry belongs, filled in later.
+    struct Entry { std::string name; std::vector<std::uint8_t> data; std::uint32_t raw, crc; };
+    const auto archive = [](const std::vector<Entry>& entries, std::size_t missing) {
+        std::vector<std::uint8_t> out, directory;
+        const auto put = [](std::vector<std::uint8_t>& to, std::uint64_t v, int bytes) {
+            for (int i = 0; i < bytes; ++i) to.push_back(static_cast<std::uint8_t>(v >> 8 * i));
+        };
+        std::size_t hole = 0;
+        for (std::size_t i = 0; i < entries.size(); ++i) {
+            const auto& e = entries[i];
+            const bool gap = i == missing;
+            const std::size_t local = out.size();
+            for (auto* to : {&out, &directory}) {
+                put(*to, to == &out ? 0x04034b50 : 0x02014b50, 4);
+                if (to == &directory) put(*to, 20, 2);
+                put(*to, 20, 2), put(*to, 0, 2), put(*to, 8, 2), put(*to, 0x1234, 2), put(*to, 0x5678, 2);
+                put(*to, gap ? 0 : e.crc, 4), put(*to, gap ? 0 : e.data.size(), 4), put(*to, e.raw, 4);
+                put(*to, e.name.size(), 2), put(*to, 0, 2);
+                if (to == &directory) put(*to, 0, 8), put(*to, 0, 2), put(*to, local, 4);
+                to->insert(to->end(), e.name.begin(), e.name.end());
+            }
+            if (gap) hole = out.size();
+            else out.insert(out.end(), e.data.begin(), e.data.end());
+        }
+        const std::size_t start = out.size();
+        out.insert(out.end(), directory.begin(), directory.end());
+        put(out, 0x06054b50, 4), put(out, 0, 4), put(out, entries.size(), 2), put(out, entries.size(), 2);
+        put(out, directory.size(), 4), put(out, start, 4), put(out, 0, 2);
+        return std::pair(out, hole);
+    };
+    for (int round = 0; round < 3000; ++round) {
+        std::vector<Entry> entries(1 + rng() % 4);
+        for (auto& e : entries) {
+            e.name.assign(1 + rng() % 12, 'n');
+            e.data.resize(1 + rng() % 300);
+            for (auto& b : e.data) b = static_cast<std::uint8_t>(rng());
+            e.raw = rng(), e.crc = rng();
+        }
+        const std::size_t missing = rng() % entries.size();
+        const auto whole = archive(entries, entries.size()).first;
+        auto [late, hole] = archive(entries, missing);
+        const auto& e = entries[missing];
+        auto broken = late;
+        late.insert(late.begin() + static_cast<long>(hole), e.data.begin(), e.data.end());
+        const auto before = late;
+        expect(!fill_in(late.data(), late.size(), hole + 1, static_cast<std::uint32_t>(e.data.size()), e.crc) && late == before, "a wrong place is noticed");
+        expect(fill_in(late.data(), late.size(), hole, static_cast<std::uint32_t>(e.data.size()), e.crc), "the place is found");
+        expect(late == whole, "same archive as written in one go");
+        broken.resize(rng() % broken.size());
+        const auto cut = broken;
+        expect(!fill_in(broken.data(), broken.size(), hole, 0, e.crc) && broken == cut, "a cut archive is noticed");
+    }
     std::printf("save_zip_test: %ld checks, %ld failures\n", checks, failures);
     return failures != 0;
 }

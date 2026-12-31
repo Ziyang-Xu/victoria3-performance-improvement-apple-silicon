@@ -106,7 +106,7 @@ M4 MacBook Air 上，最高速、无人操作时与未打补丁的游戏交替�
 | 改动 | 做了什么 | 效果 |
 |---|---|---|
 | `load_rest`、`read_ahead` | 载入时主线程少空转；提前读文件 | 到主菜单快 23–25%（VC 加 Morgenröte 16.9 → 12.6 秒） |
-| `token_write`、`save_zip` | 写存档不取锁，所有核心一起压缩 | 自动存档的停顿缩短到约三分之一（原版 1880 年 1.57 → 0.44 秒，VC 1878 年 3.19 → 1.14 秒） |
+| `token_write`、`save_join`、`save_zip`、`save_later` | 写存档不取锁，不反复复制，压缩移到后台 | 自动存档的停顿缩短到约十五分之一（VC 1878 年 3.0 → 0.25 秒，加 Morgenröte 1874 年 2.5 → 0.18 秒，原版 1880 年 1.4 → 0.08 秒） |
 | `load_guard`、`sound_guard` | 修复载入时的一处崩溃；防止音效越积越多 | 不求快 |
 
 新增或修正一项时，改 [gains.py](scripts/gains.py) 里的一行再运行它，表会自动重排。
@@ -197,8 +197,10 @@ python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
 | `army_power` | 批量调动或新建部队，以及战败割地时部队随建筑易主，每支军队的战力只在最后重算一次，不再每动一支部队就把全军加一遍 | 否，与原版逐项比对 |
 | `state_trades` | 各州选择贸易时，每个国家禁止哪些商品只查一次条约；试算收入时不再复制整套商品表；一笔贸易成交后，只重算受它影响的商品；重算时关税、补贴、市场存量等不变的部分沿用 | 否，与原版逐项比对 |
 | `substitution` | 预测替代消费时只取该需求用到的几种商品，不再每次复制整张供给表 | 否，与原版逐项比对 |
-| `token_write` | 写存档时，每写一个两字节的标记都要取一次全局锁，几个线程在这里互相等。改为不取锁，直接读出那个启动后就不再变的数 | 否，写出的内容相同 |
+| `token_write` | 写存档时，每写一个两字节的标记都要取一次全局锁，几个线程在这里互相等。改为不取锁，直接读出那个启动后就不再变的数；标记和数字直接写进缓冲区，不再逐个经过几层调用 | 否，写出的内容相同 |
+| `save_join` | 写存档时按上次的大小一次留足空间，不再边写边翻倍、反复复制；各部分写完后由所有线程一起拼接 | 否，写出的内容相同 |
 | `save_zip` | 存档由所有核心一起压缩，原版实际只有三个线程在压。分块方式和压缩级别不变，文件大小不变 | 否，解压后的内容相同，原版可以直接读取 |
+| `save_later` | 自动存档收集完内容就让模拟继续，压缩交给后台任务，压完再写盘。写盘比原来晚约一秒；手动存档、退出时的存档和云存档不变 | 否，文件逐字节相同 |
 | `unit_number` | 新部队编号由排序查找改为线性查找；一批部队只查一遍，后面的接着往下找 | 否，与原版逐项比对 |
 | `balance` | 每天各步骤分给多个线程时，把任务切小，上次耗时最长的先做，并交给快的核心。原版平均分配，常常全体等一个慢的 | 否，只改变先后和分工 |
 | `load_guard` | 修复原版的一处崩溃：载入画面的说明文字引用地图上的州，而此时地图尚未载入 | 否，只在没有游戏状态时返回“无此州” |
@@ -235,7 +237,7 @@ python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
 | `V3PERF_SPLIT=1` | 同一局里让原版与新代码轮流处理调用，分别计时（支持 `buy_package`、`pop_ahead`、`pop_money`、`journal_scan`、`pop_set`、`dead_pop`、`goal_turns`、`objectives`、`lobbies`、`communities`、`neighbours`、`dependents`、`battle_units`、`after_order`、`day_lists`、`hidden_routes`、`model_list`、`migration_sort`、`migrant_sort`、`migration_scan`、`migration_table`、`movement_predict`、`queue_valid`、`ship_usage`、`path_reach`、`supply_path`、`sea_distance`、`home_seas`、`workforce`、`merge_target`、`merge_order`、`route_memo`、`unit_supply`、`unit_count`、`naval`、`army_power`、`state_trades`、`substitution`、`pop_orders`、`votes`、`movement_support`、`hire_room`、`journal_find`、`script_checks`、`named_links`（须关掉 `script_checks`，否则它的调用都算在后者名下）、`yield`，以及 `invest_parallel`、`order_memo`、`legitimacy`、`goods_pool`、`prestige_cost`、`pop_strength`、`sol_modifiers`、`unit_modifier`、`ship_stats`、`merge_support`、`modifier_add`、`flag_strings`）；`db_access` 改为启动后测一次单次调用的耗时。`V3PERF_SPLIT=balance` 只轮换并行循环的分派方式，要同时设 `V3PERF_DIAG=1` 才会写进日志 |
 | `V3PERF_DIAG=1` | 启用 `diag`。只计时，不启用热路径计数，对耗时没有可测的影响 |
 | `V3PERF_TEST_PORTRAIT=10:人物,人物…` | 测试用：从第 10 个 tick 起，每个 tick 替界面发一条肖像命令，人物填存档 `character_manager` 里的编号 |
-| `V3PERF_TEST_SAVE=N` | 测试用：每次自动存档前，先写 N 份玩家平时得到的那种二进制压缩存档（`played.v3`），并在日志里记录耗时 |
+| `V3PERF_TEST_SAVE=N` | 测试用：每次自动存档后，再写 N 份玩家平时得到的那种二进制压缩存档，并在日志里记录停顿。最后一份照常写（`played.v3`），其余隔一份按原版的方式收集、当场压缩（`whole.v3`），两者应逐字节相同。`V3PERF_TEST_SAVE_TYPE=5` 改用云存档的格式，仍只写到本地 |
 | `V3PERF_TEST_TIPS=N` | 测试用：从第 N 条起，在载入画面逐条显示概念说明，用来验证 `load_guard` |
 | `V3PERF_GFX_MEMORY=文件` | 测试用：每 10 秒把游戏现存的 Metal 贴图和缓冲写成 CSV，并在日志里记录合计 |
 | `V3PERF_HEAP=文件` | 测试用：每 10 秒把堆的来源写进文件，每行是一页内存的字节数、块大小和申请它的调用栈（链接地址） |

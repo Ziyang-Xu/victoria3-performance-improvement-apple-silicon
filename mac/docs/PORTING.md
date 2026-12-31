@@ -25,7 +25,7 @@
 | `gui_update_skip` | 已覆盖 | `gui_pace`：控件数值每 200 ms 刷新一次，有操作时 100 ms。上游按 4 个 tick 计，这里按时间计，与游戏快慢无关 |
 | `military_gui_cache` | 暂缓 | `frame_pace` 之后界面更新只占很小一部分 |
 | `map_diorama_opt`、`marker_diff_fast` | 待测 | 地图类，需要看主线程 |
-| `compact_save` | 已覆盖 | 上游预留缓冲区。Mac 上慢在写标记时抢锁和压缩线程太少，由 `token_write`、`save_zip` 处理，见下文“自动存档” |
+| `compact_save` | 已覆盖 | 上游预留缓冲区。Mac 上慢在写标记时抢锁和压缩线程太少，由 `token_write`、`save_zip` 处理；预留空间由 `save_join` 做，见下文“自动存档” |
 | `adaptive_pace` | 暂缓 | 在重 tick 里把画面间隔拉到 150 ms。限帧后 tick 内等锁只剩约 6%，再拉长会明显卡顿 |
 | `wait` | 已覆盖 | `yield`。上游改成短自旋；Mac 上的问题不同，是 `sched_yield` 会压低调用者的优先级，换一种让出方式即可。收益小，主要是减少停顿 |
 | `yield_fast_skip` | 待测 | 调度类 |
@@ -69,7 +69,7 @@
 | 修正器 | 4.9% | 1.4% |
 | 人口增长 | 3.0% | 2.5% |
 
-**Mac 版独有**：`unit_supply`、`unit_count`（部队单位去重）、`naval`（海军登陆）、`goods`（商品读取）、`db_access`（数据库读取）、`model_list`（地图模型名单）、`migrant_sort`（想移民的人群）、`sea_distance`（海岸到港口和总部的距离）、`home_seas`（舰队的母港海域）、`journal_scan`（每天翻日志）、`buy_package`（各种文化的购物清单）、`food_info`（各种文化的食品表）、`need_pack`（把每周用到的购物清单放在一起）、`named_links`（脚本里写死的名字）、`pop_ahead`（人口循环成批取数据）、`pop_money`（人口收支求和）、`workforce`（建筑的雇员数）、`merge_target`（可合并的人口）、`neighbours`（邻接的州）、`lookups`（按编号取对象）、`ship_usage`（顶栏造船用量）、`profession_cap`（职业人数上限）、`unit_number`（部队编号）、`goal_turns`（AI 目标的轮次）、`goal_split`（把大国的外交看法拆给多个线程）、`lobbies`（游说团）、`objectives`（AI 的地区目标）、`communities`（文化社群）、`dependents`（受抚养人口的去处）、`battle_units`（战斗伤亡来自哪些文化）、`dead_pop`（合并人口的除名）、`day_lists`（每日人口名单）、`hidden_routes`（别国部队的路线）、`merge_order`（合并前的排序）、`order_memo`（建造效率、成本和旧订单的校验）、`after_order`（下单之后整理队列）、`map_pace`（镜头静止时的地图和烟尘）、`law_memo`（条约里的法律）、`journal_find`（日志查找）、`script_checks`（脚本条件的类型检查）、`votes`（选举计票）、`hire_room`（招工名额）、`movement_support`（政治运动的支持者）、`pop_orders`（州消费汇总）、`sound_guard`（停不下来的音效）、`gui_counts`（军队标记和舰船数）、`goods_pool`（商品表运算）、`prestige_cost`（特色商品比例）、`sol_modifiers`（生活水平加成）、`pop_strength`（政治力量）、`ship_stats`（舰船数值）、`merge_support`（合并人口的支持者）、`unit_modifier`（部队数值）、`flag_strings`（标记文字）、`legitimacy`（合法性）、`army_power`（批量调动的军队战力）、`migration_table`（移民目的地）、`balance`（按耗时和核心快慢分派）、`load_guard`（修复载入时的崩溃）、`read_ahead`（启动时提前读文件）、`load_rest`（加载时主线程不空转）。它们是在 Mac 上采样发现的热点。
+**Mac 版独有**：`unit_supply`、`unit_count`（部队单位去重）、`naval`（海军登陆）、`goods`（商品读取）、`db_access`（数据库读取）、`model_list`（地图模型名单）、`migrant_sort`（想移民的人群）、`sea_distance`（海岸到港口和总部的距离）、`home_seas`（舰队的母港海域）、`journal_scan`（每天翻日志）、`buy_package`（各种文化的购物清单）、`food_info`（各种文化的食品表）、`need_pack`（把每周用到的购物清单放在一起）、`named_links`（脚本里写死的名字）、`pop_ahead`（人口循环成批取数据）、`pop_money`（人口收支求和）、`workforce`（建筑的雇员数）、`merge_target`（可合并的人口）、`neighbours`（邻接的州）、`lookups`（按编号取对象）、`ship_usage`（顶栏造船用量）、`profession_cap`（职业人数上限）、`unit_number`（部队编号）、`goal_turns`（AI 目标的轮次）、`goal_split`（把大国的外交看法拆给多个线程）、`lobbies`（游说团）、`objectives`（AI 的地区目标）、`communities`（文化社群）、`dependents`（受抚养人口的去处）、`battle_units`（战斗伤亡来自哪些文化）、`dead_pop`（合并人口的除名）、`day_lists`（每日人口名单）、`hidden_routes`（别国部队的路线）、`merge_order`（合并前的排序）、`order_memo`（建造效率、成本和旧订单的校验）、`after_order`（下单之后整理队列）、`map_pace`（镜头静止时的地图和烟尘）、`law_memo`（条约里的法律）、`journal_find`（日志查找）、`script_checks`（脚本条件的类型检查）、`votes`（选举计票）、`hire_room`（招工名额）、`movement_support`（政治运动的支持者）、`pop_orders`（州消费汇总）、`sound_guard`（停不下来的音效）、`gui_counts`（军队标记和舰船数）、`goods_pool`（商品表运算）、`prestige_cost`（特色商品比例）、`sol_modifiers`（生活水平加成）、`pop_strength`（政治力量）、`ship_stats`（舰船数值）、`merge_support`（合并人口的支持者）、`unit_modifier`（部队数值）、`flag_strings`（标记文字）、`legitimacy`（合法性）、`army_power`（批量调动的军队战力）、`migration_table`（移民目的地）、`balance`（按耗时和核心快慢分派）、`load_guard`（修复载入时的崩溃）、`read_ahead`（启动时提前读文件）、`load_rest`（加载时主线程不空转）、`save_later`（自动存档在后台压缩）。它们是在 Mac 上采样发现的热点。
 
 ## 画面与模拟的相互等待
 
@@ -408,9 +408,17 @@
 
 ## 自动存档
 
-写存档时模拟会停住，直到内容压缩完；写入磁盘在别的线程进行，不用等。停顿分两段，两段都能缩短。
+原版写存档时模拟会停住，直到内容收集并压缩完；写入磁盘在别的线程进行，不用等。VC 1878 年这段停顿由 3 秒多降到约 0.2 秒，分四处缩短。
 
 **写标记时抢锁。** 二进制存档主要由两字节的标记组成。`CWriter::WriteTokenType` 每写一个，都要取全局标记表的读锁，只为读出一个数：可以直接写入的最大标记。多个线程同时写存档，全部挤在这把锁上。这个数只在标记表的构造函数里写入，之后不再改变，所以 `token_write` 用一次原子读取代替加锁。
+
+去掉锁之后，剩下的开销是层层调用：每个标记和数字都要经过三次虚函数和一次 `memcpy`，才落到缓冲区末尾那几个字节里。缓冲区还有空位时，`token_write` 直接写进去；写满、纯文本格式或不在末尾写时交给原版。
+
+**拼接时反复复制。** 原版把 80 类数据分给各线程，各写各的缓冲区，最后由一个线程依次拼成一份。每个缓冲区写满就容量翻倍、整体复制一遍，而人口一类就占存档的六成（VC 1878 年 130 MB），其他类早已写完，都在等它。`save_join` 按上次存档的大小一次留足空间，最后的拼接由所有线程一起复制。
+
+- 预留的空间没有写到之前不占内存，留多了没有代价。
+- 顺序照旧：原版按类别从小到大拼接。提前复制好的内容只在原版拼到那一类时才计入长度，次序对不上就从那里起交还给原版。
+- 本次启动后的第一份存档还不知道大小，只有最后的拼接变快。
 
 **压缩线程太少。** 原版把内容分成 1 MB 的小块，交给 4 个工作线程压缩，其中一个只负责每毫秒检查一次有没有写得出去的块。`save_zip` 用同样的分块、同样的 32 KB 字典和同样的级别，由所有核心一起压缩，再按顺序写出。
 
@@ -418,6 +426,16 @@
 - 系统自带的 zlib 与游戏内置的版本不同，但算法和输出大小相同，内容以解压结果为准。
 - 只处理 4 MB 以上的内存文件，失败时交给原版；此时还没有写出任何内容。
 - 代价是压缩好的各块要同时留在内存里，等于一份存档文件的大小。
+
+**压缩不必让模拟等。** 收集完成后内容就不再变，压缩结果只影响文件里四处：数据本身、压缩包两个目录项里的长度和校验和、排在后面的偏移量，以及文件头里的整体哈希。`save_later` 让原版先写出一份缺数据的文件，压缩改由原本就负责写盘的后台任务来做，补齐这四处再写盘。
+
+- **顺序由原版保证**：每次存档都先等上一次的写盘任务（`CJominiSaveGameManagerBase+0x8`），退出时的铁人存档也等它。所以后台只会有一份未完成的存档，不需要自己加锁。
+- 只用于写到本地磁盘的自动存档和铁人模式的定期存档。手动存档和退出时的存档照旧，因为那时有人在等结果；云存档照旧，因为没有测过（测试会写进真实的 Steam 云）。
+- 压缩用 4 个“实用”级别的线程，它们优先用能效核。写盘任务用信号量等结果，不能用 `dispatch_apply` 或 `dispatch_sync`：那会把等待者的优先级借给压缩线程，和模拟抢核。
+- 哈希仍由原版函数计算，只是推迟到文件完整之后调用。
+- 判断是否正确不需要解析存档：同一时刻各写一份，**两个文件应逐字节相同**（`V3PERF_TEST_SAVE=4`，`played.v3` 对 `whole.v3`）。
+- 补齐失败就不写这一份，磁盘上还有更早的自动存档；写出一份损坏的更糟。
+- 代价：一份未压缩的内容多留在内存里约一秒。游戏若在这一秒内被强行结束，会少掉最新的一份自动存档，不会留下损坏的文件。
 
 ## 内存
 
@@ -437,6 +455,8 @@
 
 - **判断该不该缩小，看的是“换回来多少”，不是“占多少”。** 地形副本占 0.7 GB，但没人读，换出去就不再花钱。各州各文化的需求缓存（商品表、食品表、权重表、名牌数量）占约 0.6 GB，却占了 VC 1878 换回内容的四成，VC 加 Morgenröte 的三分之一。
 - **测法**：给 mimalloc 的申请按调用栈抽样，得到每一页属于谁；再用 `mach_vm_page_query` 隔一个 tick 看一次哪些页不在内存里、后来又回来了。两者相乘就是各类数据换回的量。指令数看不出这笔开销，要看 CPU 时间和 `vm_stat` 的解压次数。
+- **游戏在后台时，图形内存不和它抢**。`vmmap` 显示贴图和缓冲 5.1 GB 里只有 2.9 MB 还在内存中，其余已换出，不会挤占堆。
+- **抽样长场景时先排除测试本身**。VC 1878 跑 115 天，换回最多的一项是 500 MB 的存档缓冲区，占 13–21%；那是 `-debug_mode` 的明文存档造成的，玩家的压缩存档只需要 25–100 MB。排除之后，前几名是购物清单（1.15 GB）、`CMapGenerator::GenerateLookups`（0.9 GB）、商品权重（0.9 GB）、日志条目数据库（0.4–0.6 GB），VC 加 Morgenröte 另有加成节点（0.6 GB）和趋势图数据（0.5 GB）。
 - **内存宽裕的机器上这笔开销不存在**，那里 `food_info` 和 `need_pack` 只剩少写少读的那一小部分收益。
 
 ## 顺序
@@ -448,7 +468,7 @@
 3. **有操作时的画面**：限帧已由 `frame_pace` 完成。剩下的是每帧自身的耗时：VC 1878 在 60 帧下仍比无操作慢五成，主要是界面计算和模拟抢世界锁。不能在画面中途直接补发 tick：发送条件里的标志位（`CIngameIdlerLogic+0x102`）在发出时置位，要等主线程的逻辑步处理完上一个 tick 的收尾命令才清除，而逻辑步会改动界面对象。
 4. **`UpdateAI`**：军事目标已处理，见上文“AI 的军队”。之后先看 `diag` 里“最长目标之和”，它是这一项的下限。
 5. **移民提交**（`DoMigration`，约 2.8%）、**人口增长与合并**。移民的计算阶段已处理，见上文“移民”。
-6. **自动存档**：耗时已由 `token_write` 和 `save_zip` 处理，剩下内存峰值（`stream_save`）。读档时查标记也要取同一把锁，可以照样处理。
+6. **自动存档**：压缩已由 `save_zip` 和 `save_later` 处理，收集内容由 `token_write` 和 `save_join` 处理。剩下内存峰值（`stream_save`）。读档时查标记也要取同一把锁，可以照样处理。
 7. **自治投资的商品循环**（`invest_eval_fast`）。打分已并行，先重新采样，再决定是否还值得做。
 8. 经济类和地图类随采样结果决定。
 
