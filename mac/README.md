@@ -38,10 +38,11 @@ python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
 | `workforce` | 建筑里任何一个人口的人数变动，原版都把全部雇员按职业重数一遍。改为保有合计，随人数的变动加减 | 否，结果与原版逐项比对 |
 | `merge_target` | 换工作或迁移的人口在全州同职业的人口里找能并入的一个，提前把后面的人口取进缓存 | 否，结果与原版逐次比对 |
 | `pop_set` | 从利益集团和政治运动里移除人口时，先看上次记下的位置，不对再用向量指令查找，不再从头逐个比较；人口消失或换国时，只去问它真正参加的政治运动，不再问遍全国；已经在名单里的人口不再重复加入 | 否，与原版逐项比对 |
+| `merge_support` | 合并人口时，先一次算好各利益集团和政治运动的新支持者人数，再写入，不再逐项反复查表 | 否，与原版逐项比对 |
 | `dead_pop` | 人口合并后要从国家和文化的名单里除名：国家的名单先看记下的位置，文化的名单用向量指令查找，不再逐个比较 | 否，与原版逐项比对 |
 | `day_lists` | 人口按编号分成 30 份，每天轮到一份做月度计算。人口出现或消失时先记下，等那一份要用时一次改完，不再每次挪动半张名单 | 否，与原版逐项比对 |
 | `communities` | 查找州里某文化的社群时，不再逐个打开社群对象，先看一张“社群 → 文化”的小表；清理旧社群时先看今天轮到没有（28 个里有 1 个），再问那里是不是故土；每个 tick 给各州文化的社群写日期时，名单没变就直接写 | 否，与原版逐项比对 |
-| `dependents` | 小人口解散或士兵阵亡后，他们抚养的人要按人数随机分给同州的其他人。改写了查找人选和计算权重的部分，随机数仍由原版抽取 | 否，与原版逐项比对 |
+| `dependents` | 小人口解散或士兵阵亡后，他们抚养的人要按人数随机分给同州的其他人。改写了查找人选和计算权重的部分，并把每个州的人口文化和编号并排记住；随机数仍由原版抽取 | 否，与原版逐项比对 |
 | `merge_order` | 每周合并小人口之前要按人数排序，原版每比较一次就重新数一遍两边的人数。改为每个人口只数一次 | 否，与原版逐项比对 |
 | `pop_strength` | 汇总利益集团的政治力量时，没有人支持该集团的人口立即跳过（约六成），各人口的数据成批取来再算 | 否，与原版逐项比对 |
 | `movement_support` | 统计政治运动的支持者时，原版把运动里的人口走两遍，每个人口各查十来个数。改为一遍算出两份结果，并成批取数据 | 否，与原版逐项比对 |
@@ -59,6 +60,7 @@ python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
 | `ship_usage` | 顶栏“造船用量”刷新时，全国舰船只统计一次，不再为队列里的每支运输船队重数一遍 | 否，只影响显示，与原版逐项比对 |
 | `path_reach` | AI 评估登陆和部署要查补给路线和行军路线，多数目的地根本去不了。先从目的地反向看几步，断定走不通就不再搜遍全图 | 否，只提前得出同样的“走不通”，与原版逐项比对 |
 | `supply_path` | 走得通的补给路线（军队每天都要查）仍用原版的算法搜，但路网换成一份紧凑的副本，相邻的地点在内存里也相邻；能否通行每个州只问一次。记住搜过的路线，路网和问到的通行权都没变就直接取用 | 否，路线与原版逐段比对 |
+| `home_seas` | 海军 AI 给每支舰队、每段海域打分时，原版每次都重新求一遍母港总部控制的省份和沿岸的海，现在每国每轮只求一次 | 否，与原版逐项比对 |
 | `sea_distance` | 每个国家定期重算各段海岸到自己港口和总部的距离，每次都要搜遍全世界的海。记住结果和问到的通行权，都没变就直接放回；需要 `supply_path` 开着 | 否，结果与原版逐项比对 |
 | `goal_turns` | 每个 tick 要问遍所有国家的所有 AI 目标“这次轮到没有”，其中有的要翻遍该国的法律才知道多久轮一次。先排除无论如何都轮不到的，约九成不必再问 | 否，与原版逐项比对 |
 | `objectives` | AI 每个 tick 都要对没有目标的战略区域逐个问脚本“这里能定什么目标”，逐国串行。先用全部线程算好接下来 64 个国家的答案；期间有目标开始、结束或改变，剩下的作废重算 | 否，与原版逐项比对 |
@@ -70,8 +72,9 @@ python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
 | `neighbours` | 脚本常问“邻接的州里有没有……”，原版每次都把边界外的省份逐个走一遍。记住名单，省份换手或边界重算后作废 | 否，与原版逐项比对 |
 | `lookups` | 按编号找国家、州、建筑等对象，以及取人口人数的几十个小函数，是全游戏调用最频繁的。把精简版直接写在原处，正常情形只走一半指令 | 否，返回同一个地址，与原版逐项比对 |
 | `law_memo` | AI 考虑条约时，每问一部法律能否写进条约，都要把对方国家的全部法律检查一遍。改为同一次思考里每部只检查一次 | 否，与原版逐项比对 |
-| `unit_supply` | 计算军队补给需求时，同一支部队里相同的单位只算一次，再乘以数量 | 否，与原版逐项比对 |
-| `unit_modifier` | 计算部队的攻防等数值时，不再顺带生成没人看的说明文字 | 否，与原版逐项比对 |
+| `unit_supply` | 计算军队补给需求时，同一支部队里相同的单位只算一次，再乘以数量；AI 的一次思考里，同一支军队的消耗只算一次 | 否，与原版逐项比对 |
+| `unit_modifier` | 计算部队的攻防、补给消耗等数值时，不再顺带生成没人看的说明文字 | 否，与原版逐项比对 |
+| `ship_stats` | 计算舰船的航速、船员等数值时，不再顺带生成说明文字，也不再计算用不上的离港距离 | 否，与原版逐项比对 |
 | `modifier_add` | 合并各项加成时，不再逐格判断，清空和累加都按整块处理；加成表只留够用的格子，不再越用越大 | 否，与原版逐项比对 |
 | `flag_strings` | 查标记对应的文字时不再取全局锁 | 否，与原版逐项比对 |
 | `unit_count` | 统计征召兵实力时，每支部队只点一次名，不再为每个兵种各点一遍 | 否，与原版逐项比对 |
@@ -114,7 +117,7 @@ python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
 | `V3PERF_PACE_ALWAYS=1` | 测速用：忽略键鼠输入 |
 | `V3PERF_SHADOW=N` | 每 N 次调用让原版同时计算并比对，日志中 `mismatched` 必须为 0。`V3PERF_SHADOW_ONLY=功能,功能` 只校验指定的功能，快得多 |
 | `V3PERF_FILES=文件` | `read_ahead` 的名单存到这里，不用默认位置。`bench.py` 按 Mod 组合各存一份，不会覆盖玩家自己的 |
-| `V3PERF_SPLIT=1` | 同一局里让原版与新代码轮流处理调用，分别计时（支持 `pop_set`、`dead_pop`、`goal_turns`、`objectives`、`lobbies`、`communities`、`neighbours`、`dependents`、`after_order`、`day_lists`、`hidden_routes`、`model_list`、`migration_sort`、`migrant_sort`、`migration_scan`、`migration_table`、`movement_predict`、`queue_valid`、`ship_usage`、`path_reach`、`supply_path`、`sea_distance`、`workforce`、`merge_target`、`merge_order`、`route_memo`、`unit_supply`、`unit_count`、`naval`、`army_power`、`state_trades`、`substitution`、`pop_orders`、`votes`、`movement_support`、`hire_room`、`journal_find`、`script_checks`、`yield`，以及 `invest_parallel`、`order_memo`、`legitimacy`、`goods_pool`、`prestige_cost`、`pop_strength`、`sol_modifiers`、`unit_modifier`、`modifier_add`、`flag_strings`）；`db_access` 改为启动后测一次单次调用的耗时。`V3PERF_SPLIT=balance` 只轮换并行循环的分派方式，要同时设 `V3PERF_DIAG=1` 才会写进日志 |
+| `V3PERF_SPLIT=1` | 同一局里让原版与新代码轮流处理调用，分别计时（支持 `pop_set`、`dead_pop`、`goal_turns`、`objectives`、`lobbies`、`communities`、`neighbours`、`dependents`、`after_order`、`day_lists`、`hidden_routes`、`model_list`、`migration_sort`、`migrant_sort`、`migration_scan`、`migration_table`、`movement_predict`、`queue_valid`、`ship_usage`、`path_reach`、`supply_path`、`sea_distance`、`home_seas`、`workforce`、`merge_target`、`merge_order`、`route_memo`、`unit_supply`、`unit_count`、`naval`、`army_power`、`state_trades`、`substitution`、`pop_orders`、`votes`、`movement_support`、`hire_room`、`journal_find`、`script_checks`、`yield`，以及 `invest_parallel`、`order_memo`、`legitimacy`、`goods_pool`、`prestige_cost`、`pop_strength`、`sol_modifiers`、`unit_modifier`、`ship_stats`、`merge_support`、`modifier_add`、`flag_strings`）；`db_access` 改为启动后测一次单次调用的耗时。`V3PERF_SPLIT=balance` 只轮换并行循环的分派方式，要同时设 `V3PERF_DIAG=1` 才会写进日志 |
 | `V3PERF_DIAG=1` | 启用 `diag`。只计时，不启用热路径计数，对耗时没有可测的影响 |
 | `V3PERF_TEST_PORTRAIT=10:人物,人物…` | 测试用：从第 10 个 tick 起，每个 tick 替界面发一条肖像命令，人物填存档 `character_manager` 里的编号 |
 | `V3PERF_TEST_SAVE=N` | 测试用：每次自动存档前，先写 N 份玩家平时得到的那种二进制压缩存档（`played.v3`），并在日志里记录耗时 |

@@ -1,22 +1,34 @@
 #pragma once
 // Removal of a pop from the member set of an interest group or a political movement (1.15.3 arm64).
 // The set is a Robin Hood hash set plus a compact array. The native code scans the whole array one
-// element at a time. Here a table remembers where in its array a pop was put, and the scan, for pops
-// that are not where the table says, compares 16 at once. Free of game dependencies.
+// element at a time. Here each bucket remembers, in three bytes that the game neither reads nor
+// writes, where in the array its pop was put. The scan, for pops that are not where their bucket
+// says, compares 16 at once. Free of game dependencies.
 #include <arm_neon.h>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 
 namespace v3mac::pop_set {
 
 struct Bucket {
     std::uint8_t distance;  // 0 = empty, 1 = in its home slot, 0xff = end of the table
-    std::uint8_t pad[3];
+    std::uint8_t hint[3];   // padding to the game. A wrong one does no harm: it only counts if the pop is really there
     std::uint32_t id;
+
+    std::int32_t place() const {
+        std::uint32_t v;
+        std::memcpy(&v, this, 4);
+        return static_cast<std::int32_t>(v >> 8);
+    }
+    void put(std::int32_t i) {
+        const auto v = static_cast<std::uint32_t>(i) << 8 | distance;
+        std::memcpy(this, &v, 4);
+    }
 };
-static_assert(sizeof(Bucket) == 8);
+static_assert(sizeof(Bucket) == 8 && offsetof(Bucket, id) == 4);
 
 struct Set {
     Bucket* buckets;
@@ -54,52 +66,84 @@ inline std::int32_t scan(const std::uint32_t* ids, std::int32_t i, std::int32_t 
     return i;
 }
 
-// Where the pops of all sets were last seen in the arrays. A wrong or lost entry does no harm: it
-// only counts if the pop is really there, and a pop is in the array of a set only once. So this
-// needs no locks and need not know about every change.
+// Finds pops in the arrays. The buckets of a set know nothing after loading a game or when the game has
+// moved the set to a larger table; they are told once scanning has cost more than that.
 class Places {
-    static constexpr unsigned kBits = 22, kSets = 12;
+    static constexpr unsigned kSets = 12;
     static constexpr std::int32_t kSmall = 64;  // faster to scan
-    std::unique_ptr<std::atomic<std::int32_t>[]> places_{new std::atomic<std::int32_t>[std::size_t{1} << kBits]};
-    std::unique_ptr<std::atomic<std::int64_t>[]> scanned_{new std::atomic<std::int64_t>[std::size_t{1} << kSets]};
-
-    static std::uint64_t mix(const void* set, std::uint64_t id) {
-        return (reinterpret_cast<std::uintptr_t>(set) * 0x9e3779b97f4a7c15u ^ id) * 0xd6e8feb86659fd93u;
-    }
-    std::atomic<std::int32_t>& place(const void* set, std::uint32_t id) const { return places_[mix(set, id) >> (64 - kBits)]; }
+    std::unique_ptr<std::atomic<std::int64_t>[]> scanned_{new std::atomic<std::int64_t>[std::size_t{1} << kSets]()};
 
 public:
-    void put(const void* set, std::uint32_t id, std::int32_t i) { place(set, id).store(i, std::memory_order_relaxed); }
+    std::atomic<std::uint64_t> scans{};
 
-    // Index of id, or count.
-    std::int32_t find(const void* key, const Set& set, std::uint32_t id) {
+    // Index in the array of the pop of a bucket, or count. `key` tells the sets apart.
+    std::int32_t find(const void* key, const Set& set, const Bucket* b) {
         const std::int32_t count = set.count;
-        if (count < kSmall) return scan(set.ids, 0, count, id);
-        const auto i = place(key, id).load(std::memory_order_relaxed);
-        if (i >= 0 && i < count && set.ids[i] == id) return i;
-        // Notes the whole array once scanning has cost more than that.
-        auto& scanned = scanned_[mix(key, 0) >> (64 - kSets)];
-        if (scanned.fetch_add(count, std::memory_order_relaxed) > 32 * std::int64_t{count}) {
-            scanned.store(0, std::memory_order_relaxed);
-            for (std::int32_t k = 0; k < count; ++k) put(key, set.ids[k], k);
+        if (const auto i = b->place(); i < count && set.ids[i] == b->id) return i;
+        if (count >= kSmall) {
+            scans.fetch_add(1, std::memory_order_relaxed);
+            auto& scanned = scanned_[reinterpret_cast<std::uintptr_t>(key) * 0x9e3779b97f4a7c15u >> (64 - kSets)];
+            if (scanned.fetch_add(count, std::memory_order_relaxed) > 32 * std::int64_t{count}) {
+                scanned.store(0, std::memory_order_relaxed);
+                for (std::int32_t k = 0; k < count; ++k)
+                    if (Bucket* of = pop_set::find(set, set.ids[k])) of->put(k);
+            }
         }
-        return scan(set.ids, 0, count, id);
+        return scan(set.ids, 0, count, b->id);
     }
 };
 
-// False if the set does not hold the pop; nothing changes then. `key` tells the sets apart.
+// False if the set does not hold the pop; nothing changes then.
 inline bool remove(const Set& set, std::uint32_t id, Places& places, const void* key) {
     Bucket* b = find(set, id);
     if (!b) return false;
-    if (const auto i = places.find(key, set, id); i < set.count) {
+    if (const auto i = places.find(key, set, b); i < set.count) {
         const auto last = set.ids[--set.count];
         set.ids[i] = last;
-        places.put(key, last, i);
+        if (Bucket* of = find(set, last)) of->put(i);
     }
-    for (; b[1].distance >= 2; ++b) b->distance = b[1].distance - 1, b->id = b[1].id;
+    for (; b[1].distance >= 2; ++b) {
+        std::memcpy(b, b + 1, sizeof *b);
+        --b->distance;
+    }
     b->distance = 0;
     --set.used;
     return true;
 }
+
+// The game adds a pop to the end of the array. In the table the new bucket may push others onwards, without
+// what they remember. Made before the addition, this carries it along.
+class Addition {
+    static constexpr int kMost = 24;  // buckets pushed further than that lose it
+    Bucket* const table_;
+    Bucket* at_;
+    const std::uint32_t id_;
+    const std::int32_t count_;
+    int n_ = 0;
+    Bucket before_[kMost];
+
+public:
+    // For a pop that the set does not hold.
+    Addition(const Set& set, std::uint32_t id) : table_(set.buckets), id_(id), count_(set.count) {
+        at_ = table_ + static_cast<std::int32_t>(hash(id) & static_cast<std::uint32_t>(set.mask));
+        for (std::uint8_t distance = 1; at_->distance >= distance; ++distance) ++at_;
+        while (n_ < kMost) {
+            before_[n_] = at_[n_];
+            if (const auto d = before_[n_++].distance; !d || d == 0xff) break;
+        }
+    }
+    void finish(const Set& set) const {
+        if (set.buckets != table_ || set.count != count_ + 1 || set.ids[count_] != id_) return;
+        auto id = id_;
+        auto place = count_;
+        for (int i = 0; i < n_; ++i) {
+            if (at_[i].id != id || !at_[i].distance) continue;
+            at_[i].put(place);
+            if (!before_[i].distance) return;
+            id = before_[i].id;
+            place = before_[i].place();
+        }
+    }
+};
 
 } // namespace v3mac::pop_set

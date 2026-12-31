@@ -4,6 +4,7 @@
 #include "read.hpp"
 #include "runtime.hpp"
 #include "split.hpp"
+#include "support_table.hpp"
 #include <algorithm>
 #include <atomic>
 #include <cstdlib>
@@ -54,8 +55,9 @@ void check(Kind& kind, std::uint8_t* self, const void* pop) {
     kind.native(self, pop);
     const Set after = view(kind, self);
     const bool same = after.buckets == real.buckets && after.ids == real.ids && used == after.used && count == after.count &&
-                      !std::memcmp(buckets.data(), after.buckets, slots * sizeof(Bucket)) &&
+                      std::equal(buckets.begin(), buckets.end(), after.buckets, [](const Bucket& a, const Bucket& b) { return a.distance == b.distance && a.id == b.id; }) &&
                       (ids.empty() || !std::memcmp(ids.data(), after.ids, ids.size() * sizeof(ids[0])));
+    if (same) std::copy(buckets.begin(), buckets.end(), after.buckets);  // what they remember
     kind.checked.fetch_add(1, std::memory_order_relaxed);
     if (!same && kind.mismatched.fetch_add(1, std::memory_order_relaxed) < 20)
         log("pop_set MISMATCH %s used %d/%d count %d/%d", kind.name, after.used, used, after.count, count);
@@ -92,13 +94,8 @@ void remove_member(std::uint8_t* self, const void* pop) {
 
 std::atomic<std::uint64_t> members, added;  // of those to be added: already in, new
 
-// A new pop goes to the end of the array.
 Add add_supporter, add_member;
-void note(const Kind& kind, std::uint8_t* self, const void* pop) {
-    const Set set = view(kind, self);
-    const auto id = read<std::uint32_t>(pop, 8);
-    if (set.count > 0 && set.ids[set.count - 1] == id) places.put(self, id, set.count - 1);
-}
+
 // Before it looks whether the pop is a member already, as most are, the game looks twice whether the pop
 // is about to die. Neither changes anything for a member.
 void enter(Kind& kind, Add native, std::uint8_t* self, const void* pop) {
@@ -111,8 +108,10 @@ void enter(Kind& kind, Add native, std::uint8_t* self, const void* pop) {
         if (view(kind, self).count != before && kind.mismatched.fetch_add(1, std::memory_order_relaxed) < 20) log("pop_set MISMATCH %s: a member was added", kind.name);
         return;
     }
+    if (multiplayer()) return static_cast<void>(native(self, pop));
+    const Addition addition(view(kind, self), read<std::uint32_t>(pop, 8));
     native(self, pop);
-    note(kind, self, pop);
+    addition.finish(view(kind, self));
     if (counting()) added.fetch_add(1, std::memory_order_relaxed);
 }
 void on_add_supporter(std::uint8_t* self, const void* pop) { enter(movement, add_supporter, self, pop); }
@@ -122,17 +121,6 @@ void on_add_member(std::uint8_t* self, const void* pop) { enter(group, add_membe
 // take it out of each one in the country, though it is in a few at most. For movements the pop knows
 // which: it keeps a table of them. For groups it does not: now and then a pop none of whose people
 // support a group any longer is still a member. So all of those are asked, with their tables fetched ahead.
-struct SupportEntry {
-    std::int32_t unused;
-    std::uint8_t distance;  // 0: empty
-    std::uint32_t movement;
-    std::int64_t people;
-};
-static_assert(sizeof(SupportEntry) == 0x18 && offsetof(SupportEntry, movement) == 8);
-struct SupportTable {
-    SupportEntry* entries;
-    std::int32_t used, mask;
-};
 using Clear = void (*)(void* pop);
 using Lookup = const void* (*)(const void* ref);
 using Groups = const void* (*)(const void* country);
@@ -151,7 +139,7 @@ bool clear(void* pop, bool check) {
     const auto id = pops::id(pop);
     const auto columns = pops::Columns::current();
     if (id == 0xffffffff || !columns.has(id)) return false;
-    auto& table = *reinterpret_cast<SupportTable*>(const_cast<std::uint8_t*>(columns.cell(0x90, 0x20, id)));
+    auto& table = *reinterpret_cast<support_table::Table*>(const_cast<std::uint8_t*>(columns.cell(0x90, 0x20, id)));
     if (!table.used && !check) return true;
     std::uint32_t joined[32];
     std::int32_t count = 0;
@@ -239,7 +227,7 @@ void report() {
             k->scanned.load(), k->checked.load(), k->mismatched.load());
         k->split.report(k->name);
     }
-    log("pop_set added=%llu members already=%llu", added.load(), members.load());
+    log("pop_set added=%llu members already=%llu long sets scanned=%llu", added.load(), members.load(), places.scans.load());
     log("pop_set clears=%llu checked=%llu mismatched=%llu", clears.load(), clears_checked.load(), clears_mismatched.load());
     split_clear.report("clear movements");
     split_clear_all.report("clear all");

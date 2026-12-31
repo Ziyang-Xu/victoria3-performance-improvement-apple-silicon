@@ -162,6 +162,11 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
 }
 
+namespace v3mac::merge_support {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
 namespace v3mac::pop_set {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
@@ -311,6 +316,11 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
 }
 
+namespace v3mac::ship_stats {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
 namespace v3mac::unit_modifier {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
@@ -363,6 +373,11 @@ void report();
 }
 
 namespace v3mac::migrant_sort {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
+namespace v3mac::home_seas {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
 }

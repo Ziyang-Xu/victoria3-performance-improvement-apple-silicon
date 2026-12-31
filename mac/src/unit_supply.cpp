@@ -43,6 +43,20 @@ std::uint64_t shadow = 0;
 std::atomic<std::uint64_t> armies, units, different, kinds, beyond, checked, mismatched;
 Split split;
 
+// What a formation uses up, in one number. An AI goal asks again for every front it compares.
+using Consumption = std::int64_t (*)(const void* formation, std::uint32_t assumption);
+void* consumption_at;
+Consumption native_consumption;
+struct Known {
+    std::uint64_t thought;
+    const void* formation;
+    std::uint32_t assumption;
+    std::int64_t amount;
+};
+constexpr std::size_t kKnown = 256;
+thread_local Known known[kKnown];
+std::atomic<std::uint64_t> asked, repeats;
+
 // A tooltip may be listening in on every single unit (CSidechannel<SCalcUnitSupplyGoodsSidechannel>).
 bool overheard() {
     void* const variable = at<void*>(0x106d149d0);
@@ -106,12 +120,32 @@ Pool on_base(const void* formation, const void* options, std::int32_t assumption
     return result;
 }
 
+std::int64_t on_consumption(const void* formation, std::uint32_t assumption) {
+    const auto thought = route_memo::thought();
+    if (!thought) return native_consumption(formation, assumption);
+    auto& slot = known[(reinterpret_cast<std::uintptr_t>(formation) * 0x9e3779b97f4a7c15 ^ assumption * 0xd6e8feb86659fd93) >> 56];
+    static_assert(kKnown == 1 << (64 - 56));
+    if (counting()) asked.fetch_add(1, std::memory_order_relaxed);
+    if (slot.thought != thought || slot.formation != formation || slot.assumption != assumption)
+        return (slot = {thought, formation, assumption, native_consumption(formation, assumption)}).amount;
+    if (!counting()) return slot.amount;
+    repeats.fetch_add(1, std::memory_order_relaxed);
+    if (shadow && ++turn % shadow == 0) {
+        checked.fetch_add(1, std::memory_order_relaxed);
+        if (const auto expected = native_consumption(formation, assumption); expected != slot.amount && mismatched.fetch_add(1, std::memory_order_relaxed) < 20)
+            log("unit_supply MISMATCH consumption native=%lld ours=%lld", expected, slot.amount);
+    }
+    return slot.amount;
+}
+
 } // namespace
 
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
     if (const char* text = std::getenv("V3PERF_SHADOW")) shadow = std::strtoull(text, nullptr, 10);
     symbols.push_back({"__ZNK18CMilitaryFormation19CalcBaseSupplyGoodsERK9CPdxArrayIPK19CMobilizationOptioniE23EMobilizationAssumption", &base_at});
     symbols.push_back({"__ZNK18CMilitaryFormation19CalcUnitSupplyGoodsERK11CCombatUnitRK9CPdxArrayIPK19CMobilizationOptioniERK10CGoodsPool11CFixedPoint", &unit_at});
+    symbols.push_back({"__ZNK18CMilitaryFormation25CalcBaseSupplyConsumptionE23EMobilizationAssumption", &consumption_at});
+    hooks.push_back({&consumption_at, reinterpret_cast<void*>(on_consumption), reinterpret_cast<void**>(&native_consumption)});
     symbols.push_back({"__ZNK11CCombatUnit25CalcSupplyConsumptionMultEP7CString", reinterpret_cast<void**>(&multiplier)});
     symbols.push_back({"__ZN10CGoodsPool3AddERKS_11CFixedPoint", reinterpret_cast<void**>(&add)});
     hooks.push_back({&base_at, reinterpret_cast<void*>(on_base), reinterpret_cast<void**>(&native_base)});
@@ -121,6 +155,7 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
 void report() {
     log("unit_supply armies=%llu units=%llu different=%llu kinds=%llu beyond=%llu checked=%llu mismatched=%llu", armies.load(), units.load(),
         different.load(), kinds.load(), beyond.load(), checked.load(), mismatched.load());
+    log("unit_supply consumption asked=%llu repeats=%llu", asked.load(), repeats.load());
     split.report("unit_supply");
 }
 

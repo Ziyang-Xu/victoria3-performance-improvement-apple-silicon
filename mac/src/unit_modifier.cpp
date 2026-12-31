@@ -3,6 +3,7 @@
 #include "modifier_table.hpp"
 #include "runtime.hpp"
 #include "split.hpp"
+#include <algorithm>
 #include <atomic>
 #include <cstdlib>
 #include <limits>
@@ -15,11 +16,13 @@ namespace {
 
 struct Types { const std::uint16_t *begin, *end; };
 using Value = std::int64_t (*)(const void* unit, const Types* sums, const Types* factors, void* text, const void* const* extra, int without_battle);
-void* target;
+using Scaled = std::int64_t (*)(const void* unit, std::int64_t base, const Types* factors, void* text);
+void *target, *scaled_at;
 Value native;
+Scaled native_scaled;
 
 using Lookup = const void* (*)(const void* ref);
-Lookup formation_of, building_of, battle_of, war_of;
+Lookup formation_of, building_of, battle_of, war_of, country_of, character_of;
 using Of = const void* (*)(const void*);
 Of battle_side, logistics_center, goods_data;
 std::int64_t (*prestige_share)(const void* pool, std::uint8_t category);
@@ -32,14 +35,19 @@ std::int64_t (*calculate)(const void* calculator);
 
 std::uint64_t shadow = 0;
 thread_local std::uint64_t turn = 0;
-std::atomic<std::uint64_t> calls, declined, checked, mismatched;
-Split split;
+std::atomic<std::uint64_t> calls, declined, scaled, checked, mismatched;
+Split split, split_scaled;
 
 const std::uint8_t* offset(const void* p, std::size_t n) { return static_cast<const std::uint8_t*>(p) + n; }
 const void* deref(const void* p, std::size_t n) { return read<const void*>(p, n); }
 bool valid(const void* object) { return (*static_cast<bool (***)(const void*)>(const_cast<void*>(object)))[2](object); }
 
-struct Sums { std::int64_t sum = 0, factor = 0; };
+struct Calculator {  // CValueCalculator
+    std::int64_t base = 0, sum = 0, factor = 0, multiplier = fixed::kOne;
+    std::int64_t least = std::numeric_limits<std::int64_t>::min(), most = std::numeric_limits<std::int64_t>::max();
+    std::uint8_t negative = 0, mode = 0;
+    void* text = nullptr;
+};
 
 template<class Each>
 void each(const Types& types, Each&& f) {
@@ -117,13 +125,57 @@ bool ours(std::int64_t& result, const void* unit, const Types& sums, const Types
         });
         return total;
     };
-    struct {  // CValueCalculator
-        std::int64_t base, sum, factor, multiplier, least, most;
-        std::uint8_t negative, mode;
-        void* text;
-    } calculator{0, add(sums), add(factors), multiplier, std::numeric_limits<std::int64_t>::min(), std::numeric_limits<std::int64_t>::max(), 0, 0, nullptr};
+    Calculator calculator;
+    calculator.sum = add(sums);
+    calculator.factor = add(factors);
+    calculator.multiplier = multiplier;
     result = calculate(&calculator);
     return true;
+}
+
+// A given value times what the unit's country, barracks, goods and, once it is fully organised, its
+// experience and commander make of it: supplies used and fitness for naval invasions.
+std::int64_t scale(const void* unit, std::int64_t base, const Types& factors) {
+    const void* formation = formation_of(offset(unit, 0x58));
+    ModifierTable tables[4];
+    int count = 0;
+    tables[count++] = ModifierTable::of_object(deref(country_of(offset(unit, 0x48)), 0x9b0));
+    tables[count++] = ModifierTable::of_object(deref(deref(building_of(offset(unit, 0x4c)), 0x260), 0x30));
+    if (read<std::int64_t>(unit, 0x28) == fixed::kOne) {
+        tables[count++] = ModifierTable::at(deref(deref(unit, 0x40), 0x40));
+        if (const void* commander = character_of(offset(formation, 0x4c)); valid(commander))
+            if (const void* modifier = deref(deref(commander, 0xb8), 0x30)) tables[count++] = ModifierTable::of_object(modifier);
+    }
+    const auto prestige = ModifierTable::at(offset(deref(static_modifiers(), 0x320), 0x38));
+    std::int64_t share = -1;  // not known yet
+    Calculator calculator;
+    calculator.sum = base;
+    each(factors, [&](const ModifierKey& key) {
+        for (int i = 0; i < count; ++i) calculator.factor = fixed::wrap_add(calculator.factor, tables[i][key]);
+        if (const auto value = prestige[key]) {
+            if (share < 0) share = std::max<std::int64_t>(prestige_share(goods_data(logistics_center(formation)), 0), 0);
+            if (share >= 1) calculator.factor = fixed::wrap_add(calculator.factor, fixed::mul(value, share));
+        }
+    });
+    return calculate(&calculator);
+}
+
+std::int64_t on_scaled(const void* unit, std::int64_t base, const Types* factors, void* text) {
+    if (text) return native_scaled(unit, base, factors, text);
+    if (!counting()) [[likely]] return scale(unit, base, *factors);
+    scaled.fetch_add(1, std::memory_order_relaxed);
+    std::int64_t result;
+    if (Split::on()) {
+        split_scaled.run(1, [&] { result = native_scaled(unit, base, factors, text); }, [&] { result = scale(unit, base, *factors); });
+        return result;
+    }
+    result = scale(unit, base, *factors);
+    if (shadow && ++turn % shadow == 0) {
+        checked.fetch_add(1, std::memory_order_relaxed);
+        if (const auto expected = native_scaled(unit, base, factors, text); expected != result && mismatched.fetch_add(1, std::memory_order_relaxed) < 20)
+            log("unit_modifier MISMATCH scaled native=%lld ours=%lld base=%lld", expected, result, base);
+    }
+    return result;
 }
 
 std::int64_t on_value(const void* unit, const Types* sums, const Types* factors, void* text, const void* const* extra, int without_battle) {
@@ -159,6 +211,8 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
     want("__ZNK7TPdxRefI9CBuildingE6LookupEv", building_of);
     want("__ZNK7TPdxRefI7CBattleE6LookupEv", battle_of);
     want("__ZNK7TPdxRefI4CWarE6LookupEv", war_of);
+    want("__ZNK7TPdxRefI8CCountryE6LookupEv", country_of);
+    want("__ZNK7TPdxRefI10CCharacterE6LookupEv", character_of);
     want("__ZNK11CCombatUnit17GetBattleSideDataEv", battle_side);
     want("__ZNK18CMilitaryFormation18GetLogisticsCenterEv", logistics_center);
     want("__ZNK9CBuilding15LookupComponentIN19NBuildingComponents10SGoodsDataEEERKT_v", goods_data);
@@ -171,11 +225,14 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
     want("__ZNK16CValueCalculator8GetValueEv", calculate);
     symbols.push_back({"__ZNK11CCombatUnit20GetModifierValueImplERK8CPdxSpanIKN15NJominiModifier13EModifierTypeEES6_P7CStringPK7CPdxPtrIKNS1_15CObjectModifierEENS_26EIncludeBattleSideModifierE", &target});
     hooks.push_back({&target, reinterpret_cast<void*>(on_value), reinterpret_cast<void**>(&native)});
+    symbols.push_back({"__ZNK11CCombatUnit20GetModifierValueImplE11CFixedPointRK8CPdxSpanIKN15NJominiModifier13EModifierTypeEEP7CString", &scaled_at});
+    hooks.push_back({&scaled_at, reinterpret_cast<void*>(on_scaled), reinterpret_cast<void**>(&native_scaled)});
 }
 
 void report() {
-    log("unit_modifier calls=%llu declined=%llu checked=%llu mismatched=%llu", calls.load(), declined.load(), checked.load(), mismatched.load());
+    log("unit_modifier calls=%llu declined=%llu scaled=%llu checked=%llu mismatched=%llu", calls.load(), declined.load(), scaled.load(), checked.load(), mismatched.load());
     split.report("unit_modifier");
+    split_scaled.report("unit_modifier.scaled");
 }
 
 } // namespace v3mac::unit_modifier

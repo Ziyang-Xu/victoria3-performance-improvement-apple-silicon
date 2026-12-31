@@ -46,6 +46,7 @@ Feature features[] = {
     {"dependents", dependents::collect, dependents::report},
     {"communities", communities::collect, communities::report},
     {"pop_set", pop_set::collect, pop_set::report},
+    {"merge_support", merge_support::collect, merge_support::report},
     {"dead_pop", dead_pop::collect, dead_pop::report},
     {"day_lists", day_lists::collect, day_lists::report},
     {"migration_sort", migration_sort::collect, migration_sort::report},
@@ -61,6 +62,7 @@ Feature features[] = {
     {"workforce", workforce::collect, workforce::report},
     {"migrant_sort", migrant_sort::collect, migrant_sort::report},
     {"model_list", model_list::collect, model_list::report},
+    {"home_seas", home_seas::collect, home_seas::report},
     {"sea_distance", sea_distance::collect, sea_distance::report},  // asks supply_path whether the network has changed
     {"neighbours", neighbours::collect, neighbours::report},  // watches provinces too, after supply_path
     {"goal_split", goal_split::collect, goal_split::report},
@@ -73,6 +75,7 @@ Feature features[] = {
     {"law_memo", law_memo::collect, law_memo::report},  // needs route_memo for its thought()
     {"unit_supply", unit_supply::collect, unit_supply::report},
     {"unit_modifier", unit_modifier::collect, unit_modifier::report},
+    {"ship_stats", ship_stats::collect, ship_stats::report},
     {"modifier_add", modifier_add::collect, modifier_add::report},
     {"flag_strings", flag_strings::collect, flag_strings::report},
     {"naval", naval::collect, naval::report},

@@ -1,5 +1,6 @@
 #include "dependents.hpp"
 #include "features.hpp"
+#include "pop_column.hpp"
 #include "read.hpp"
 #include "runtime.hpp"
 #include "split.hpp"
@@ -10,14 +11,13 @@
 // When a small group of people is dissolved, or soldiers fall, those who depended on them are handed to
 // other people of the state, chosen by chance and by size. For that the game goes through everybody there
 // (670 in a late game) and looks up each suitable one in the tables three times. Here the same is done
-// in two plain loops; the random numbers and the handing over are left to the game.
+// in two plain loops over columns; the random numbers and the handing over are left to the game.
 namespace v3mac::dependents {
 namespace {
 
 using I = fixed::I;
 struct Place { std::uint64_t position; const void *file, *function; };  // std::source_location
-struct List { char* const* data; std::int32_t capacity, count; void* allocator; };
-struct Lists { const List* data; std::int32_t capacity, count; };
+struct Lists { const PopList* data; std::int32_t capacity, count; };
 using Distribute = I (*)(void* state, I amount, const void* filters);
 Distribute target, native;
 const Lists& (*pops_by_type)(const void* manager, const void* state);
@@ -46,6 +46,7 @@ Filters filters_at(const void* f) {
 
 struct Work {
     std::vector<char*> people;
+    std::vector<std::uint32_t> numbers;
     std::vector<I> weights, left, given;
     std::size_t count = 0;
 };
@@ -55,40 +56,71 @@ std::uint32_t& drawn() { return *reinterpret_cast<std::uint32_t*>(read<char*>(re
 
 const Lists& lists_of(const void* state) { return pops_by_type(pop_manager(game_state()), state); }
 
-void everybody(const Lists& lists, Work& w) {
-    w.count = 0;
-    for (std::int32_t n = 0; n < lists.count; ++n) {
-        const auto& list = lists.data[n];
-        std::copy(list.data, list.data + list.count, w.people.data() + w.count);
-        w.count += static_cast<std::size_t>(list.count);
+constexpr std::uint32_t kStates = 1 << 13, kTypes = 24;
+PopColumn* columns[kStates][kTypes];
+PopColumn** column_of(const void* state, std::int32_t type) {
+    const auto index = read<std::uint32_t>(state, 8) & 0xffffff;
+    return index < kStates && static_cast<std::uint32_t>(type) < kTypes ? &columns[index][type] : nullptr;
+}
+
+using Join = void* (*)(void* manager, void* pop, const void* state, const void* type);
+void* join_at;
+Join native_join;
+void* on_join(void* manager, void* pop, const void* state, const void* type) {
+    if (auto** const column = column_of(state, read<std::int32_t>(type, 8)); column && *column) (*column)->forget(pop);
+    return native_join(manager, pop, state, type);
+}
+
+template<class Visit> void each_list(const void* state, const Lists& lists, Visit visit) {
+    static thread_local PopColumn spare;  // for a state or a type with an unusual number
+    for (std::int32_t type = 0; type < lists.count; ++type) {
+        if (!lists.data[type].count) continue;
+        auto** const column = column_of(state, type);
+        if (column && !*column) *column = new PopColumn;
+        if (!column) spare = {};
+        auto& known = column ? **column : spare;
+        known.match(lists.data[type]);
+        visit(known);
     }
+}
+
+void everybody(const void* state, const Lists& lists, Work& w) {
+    w.count = 0;
+    each_list(state, lists, [&](const PopColumn& column) {
+        std::copy_n(column.pops(), column.size(), w.people.data() + w.count);
+        std::copy_n(column.numbers(), column.size(), w.numbers.data() + w.count);
+        w.count += column.size();
+    });
 }
 
 void find_people(const void* state, const Filters& f, Work& w) {
     const auto& lists = lists_of(state);
     std::size_t total = 0;
     for (std::int32_t n = 0; n < lists.count; ++n) total += static_cast<std::size_t>(lists.data[n].count);
-    if (w.people.size() < total + 1) w.people.resize(total + 1);
-    if (f.culture == ~0u && !f.faith && !f.condition) everybody(lists, w);
+    if (w.people.size() < total + 1) w.people.resize(total + 1), w.numbers.resize(total + 1);
+    if (f.culture == ~0u && !f.faith && !f.condition) everybody(state, lists, w);
     else {
         char** const people = w.people.data();
+        auto* const numbers = w.numbers.data();
         std::size_t found = 0;
         const bool only_culture = !f.faith && !f.condition;
-        for (std::int32_t n = 0; n < lists.count; ++n) {
-            const auto& list = lists.data[n];
-            for (std::int32_t i = 0; i < list.count; ++i) {
-                char* const pop = list.data[i];
-                people[found] = pop;
-                bool fits = f.culture == ~0u || read<std::uint32_t>(pop, 0x48) == f.culture;
-                if (!only_culture && fits) {
-                    fits = !f.faith || read<const void*>(pop, 0x18) == f.faith;
-                    if (fits && f.condition) fits = read<bool (*)(const void*, const void*)>(read<const void*>(f.condition, 0), 0x30)(f.condition, pop);
-                }
-                found += fits;
+        each_list(state, lists, [&](const PopColumn& column) {
+            const auto *const pops = column.pops();
+            const auto *const cultures = column.cultures(), *const all = column.numbers();
+            const auto count = column.size();
+            if (only_culture) {
+                for (std::size_t i = 0; i < count; ++i) people[found] = pops[i], numbers[found] = all[i], found += cultures[i] == f.culture;
+                return;
             }
-        }
+            for (std::size_t i = 0; i < count; ++i) {
+                if (f.culture != ~0u && cultures[i] != f.culture) continue;
+                if (f.faith && read<const void*>(pops[i], 0x18) != f.faith) continue;
+                if (f.condition && !read<bool (*)(const void*, const void*)>(read<const void*>(f.condition, 0), 0x30)(f.condition, pops[i])) continue;
+                people[found] = pops[i], numbers[found++] = all[i];
+            }
+        });
         w.count = found;
-        if (!found && f.or_anybody) everybody(lists, w);
+        if (!found && f.or_anybody) everybody(state, lists, w);
     }
     if (counting()) seen.fetch_add(total, std::memory_order_relaxed), suitable.fetch_add(w.count, std::memory_order_relaxed);
 }
@@ -103,7 +135,7 @@ I weigh(const Filters& f, Work& w) {
     if (w.weights.size() < w.count) w.weights.resize(w.count), w.left.resize(w.count), w.given.resize(w.count);
     I total = 0;
     for (std::size_t i = 0; i < w.count; ++i) {
-        const auto id = read<std::uint32_t>(w.people[i], 8);
+        const auto id = w.numbers[i];
         const std::uint32_t index = id & 0xffffff, page = id >> 10 & 0x3fff, entry = id & 0x3ff;
         w.weights[i] = 0;
         if (index >= limit || !(used[index / 64] >> index % 64 & 1) || !sizes[page]) continue;
@@ -190,6 +222,8 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
     want("__ZN4CPop13AddDependentsEx", add_dependents);
     want("__ZNK4CPop14LookupSizeDataEv", size_of);
     want("__ZN6CState20DistributeDependentsEx28SDistributeDependentsFilters", target);
+    want("__ZN11CPopManager11AddToLookupER4CPopRK6CStateRK8CPopType", join_at);
+    hooks.push_back({&join_at, reinterpret_cast<void*>(on_join), reinterpret_cast<void**>(&native_join)});
     hooks.push_back({&target, reinterpret_cast<void*>(on_distribute), reinterpret_cast<void**>(&native)});
 }
 

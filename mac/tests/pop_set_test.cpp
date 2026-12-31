@@ -89,7 +89,7 @@ void compare(Table& ours, Table& theirs, std::uint32_t id) {
     native(theirs, id);
     ++checks;
     if (present != (theirs.used != used) || ours.used != theirs.used || ours.count != theirs.count || ours.ids != theirs.ids ||
-        std::memcmp(ours.buckets.data(), theirs.buckets.data(), ours.buckets.size() * sizeof(Bucket)))
+        !std::equal(ours.buckets.begin(), ours.buckets.end(), theirs.buckets.begin(), [](const Bucket& a, const Bucket& b) { return a.distance == b.distance && a.id == b.id; }))
         if (++failures < 10) std::printf("FAIL id=%u count=%d/%d\n", id, ours.count, theirs.count);
 }
 
@@ -135,8 +135,33 @@ int main() {
         Table b = a;
         compare(a, b, 7);
     }
-    // Large sets, with changes the table of places does not hear about: another order, sets that
-    // end and begin at the same address, and additions it was not told of.
+    // Large sets. If every addition is told, no removal but the first few has to scan.
+    for (int round = 0; round < 3; ++round) {
+        Table a(13, 24);
+        std::vector<std::uint32_t> members;
+        std::uint32_t next = 1;
+        const auto scans = places.scans.load();
+        for (int step = 0; step < 30000; ++step) {
+            if ((random() % 100 < 52 || members.size() < 100) && a.used * 10 < a.mask * 7) {
+                const auto id = next++ | random() << 24;
+                a.ids.reserve(20000);
+                const Addition addition(a.view(), id);
+                if (!a.insert(id)) continue;
+                a.append(id);
+                addition.finish(a.view());
+                members.push_back(id);
+                continue;
+            }
+            const auto k = random() % members.size();
+            Table b = a;
+            compare(a, b, members[k]);
+            members[k] = members.back();
+            members.pop_back();
+            a.ids.resize(static_cast<std::size_t>(a.count));
+        }
+        if (const auto n = places.scans.load() - scans) ++failures, std::printf("FAIL %llu scans\n", static_cast<unsigned long long>(n));
+    }
+    // With changes the buckets do not hear about: another order, and additions they were not told of.
     for (int round = 0; round < 6; ++round) {
         Table a(13, 24);
         std::vector<std::uint32_t> members;
@@ -144,10 +169,12 @@ int main() {
         for (int step = 0; step < 30000; ++step) {
             if ((random() % 100 < 52 || members.size() < 100) && a.used * 10 < a.mask * 7) {
                 const auto id = next++ | random() << 24;
+                a.ids.reserve(20000);
+                const Addition addition(a.view(), id);
                 if (!a.insert(id)) continue;
                 a.append(id);
+                if (random() % 4) addition.finish(a.view());
                 members.push_back(id);
-                if (random() % 4) places.put(&a, id, a.count - 1);
                 continue;
             }
             if (random() % 5000 == 0) std::shuffle(a.ids.begin(), a.ids.end(), random);
