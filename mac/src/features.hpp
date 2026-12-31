@@ -357,6 +357,11 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
 }
 
+namespace v3mac::model_list {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
 namespace v3mac::sea_distance {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();

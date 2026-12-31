@@ -129,25 +129,34 @@ void want_goods(std::vector<Symbol>& symbols) {
 
 namespace {
 
-// Another level is opened by one thread and seen by the tasks it starts.
+// Every task on a worker thread also carries a scope, but one that only takes over the level of the
+// thread that started it. Only a scope that owns its level has opened one, and closes it.
+constexpr std::size_t kState = 0x18;
+bool owns_level(const void* scope) { return read<std::uint8_t>(scope, kState) == 0; }
+
 void stop_remembering() {
     std::lock_guard guard(mutex);
     ++open_levels;
     forget();
 }
+void remember_again() {
+    std::lock_guard guard(mutex);
+    --open_levels;
+}
 void on_open(void* scope, const void* name) {
-    stop_remembering();
-    scopes.fetch_add(1, std::memory_order_relaxed);
+    stop_remembering();  // before: a level is opened by one thread and seen by the tasks it starts
     native_open(scope, name);
+    if (owns_level(scope)) scopes.fetch_add(1, std::memory_order_relaxed);
+    else remember_again();  // the name was known, the level stays
 }
 void on_end() {  // the game quits and takes all databases down
     stop_remembering();
     native_end();
 }
 void on_close(void* scope) {
+    const bool closes = owns_level(scope);
     native_close(scope);
-    std::lock_guard guard(mutex);
-    --open_levels;
+    if (closes) remember_again();
 }
 
 template<class Result, class Native>
@@ -238,8 +247,8 @@ void report() {
     if (count) {
         std::uint64_t calls = 0, fallback = 0;
         for (const auto& c : counters) calls += c.calls.load(), fallback += c.fallback.load();
-        log("db_access calls=%llu goods=%llu by_index=%llu is_index=%llu fallback=%llu levels opened=%llu checked=%llu mismatched=%llu", calls, counters[0].calls.load(),
-            counters[kCount].calls.load(), counters[kCount + 1].calls.load(), fallback, scopes.load(), checked.load(), mismatched.load());
+        log("db_access calls=%llu goods=%llu by_index=%llu is_index=%llu fallback=%llu levels opened=%llu open=%d checked=%llu mismatched=%llu", calls, counters[0].calls.load(),
+            counters[kCount].calls.load(), counters[kCount + 1].calls.load(), fallback, scopes.load(), open_levels.load(), checked.load(), mismatched.load());
     }
     static bool timed = false;  // a single call is too short to be timed in the game
     void* resource = at<void*>(kGoods);
