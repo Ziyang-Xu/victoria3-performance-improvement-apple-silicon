@@ -10,7 +10,7 @@ Add a row for a new feature, or correct one, and run the script again.
 from pathlib import Path
 import re
 
-START, END = 128.2, 8.5  # seconds without the patch (first run, machine still cool) and with all of it
+START, END = 128.2, 8.0  # seconds without the patch (first run, machine still cool) and with all of it
 SHOWN = 20
 ROWS = '''
 ship_queue 67.7 整局 造船队列判重由平方级改为线性，舰船维护只统计一次
@@ -35,6 +35,7 @@ gui_pace 0.7 计时 界面文字和数值不再每帧刷新
 legitimacy 0.6 折算 各国合法性由所有核心一起算
 unit_count 0.6 折算 征召兵实力每支部队只点一次名
 after_order 0.6 计时 每下一单只整理受影响的部分
+food_info 0.5 整局 每种文化的食品表换成短记录，少解压内存
 migration_sort 0.5 计时 移民目标州排序时每个州只评分一次
 unit_number 0.5 折算 新部队编号由排序查找改为线性查找
 balance 0.5 整局 任务切小，长的先做，交给快的核心

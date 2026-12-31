@@ -59,6 +59,11 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
 }
 
+namespace v3mac::food_info {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
 namespace v3mac::pop_money {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();

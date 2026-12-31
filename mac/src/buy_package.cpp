@@ -155,10 +155,6 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
     symbols.push_back({"__ZN26CMarketCulturePopNeedCache14UpdatePopNeedsERK8CCultureRK6CStateR9CPdxArrayI13SPopNeedCostsiER18SMarketPopNeedDatabb", &all_at});
     hooks.push_back({&all_at, reinterpret_cast<void*>(on_all), reinterpret_cast<void**>(&native_all)});
     keeps_shares = true;
-    // Of each culture the game keeps the food in a table with 128 places of 264 bytes, and goes through all
-    // places every week, although only some 30 are used. A table that grows as needed ends up with 32 or 64.
-    static const std::uint32_t skip = 0x1400001c;  // b 100cde9ac, past the call that makes room
-    overwrite(at(0x100cde93c), &skip, 1);
     point = at(0x100cdeecc);
     v3mac_basket_exits[1] = at(0x100cdf154);
     hooks.push_back({&point, reinterpret_cast<void*>(v3mac_basket_point), &v3mac_basket_exits[0]});
