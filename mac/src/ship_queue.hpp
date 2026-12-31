@@ -1,7 +1,7 @@
 #pragma once
 // Linear-time replacement for the ship queue progress prediction, free of game dependencies
 // so it can be tested offline. Mirrors NShips::CalcMilitaryConstructionProgress (1.15.3 arm64).
-#include "../../native/ai/ship_queue_seen.hpp"
+#include "../../src/performance/ai/ship_queue_seen.hpp"
 #include "fixed.hpp"
 #include <algorithm>
 #include <cstdint>

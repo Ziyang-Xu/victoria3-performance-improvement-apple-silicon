@@ -1,6 +1,6 @@
 # 移植进度：与 Windows 版逐项对照
 
-对照对象是上游 `v0.5.4`（清单见 [ARCHITECTURE.md](../../docs/ARCHITECTURE.md) 第 2 节）。**Mac 版没有复现全部功能。** 它保证的是模拟结果与未打补丁的游戏一致，不是功能与 Windows 版相同。
+对照对象是上游 `v0.5.5`（清单见 [ARCHITECTURE.md](../../docs/ARCHITECTURE.md) 第 2 节）。**Mac 版没有复现全部功能。** 它保证的是模拟结果与未打补丁的游戏一致，不是功能与 Windows 版相同。
 
 **范围**：只针对无 Mod 的原版、只开 Victorian Century，以及 Victorian Century 加 Morgenröte（连同两者的兼容补丁）的游戏，其他 Mod 组合不测试。联机功能不移植，联机时补丁自动走原版。
 

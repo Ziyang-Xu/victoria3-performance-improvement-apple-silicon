@@ -24,6 +24,8 @@ python3 mac/scripts/check_update.py
 
 同时看一下上游仓库有没有针对新版的更新：`git fetch upstream && git log --oneline HEAD..upstream/main`。上游针对新版改了哪些功能，往往就是这次变动大的地方。
 
+合并上游（`git merge upstream/main`）通常不碰 `mac/`，只有 `mac/src/ship_queue.hpp` 引用了一个上游头文件，上游搬动目录时要跟着改路径。合并后运行 `mac/build.sh` 就能发现。
+
 ### 2. 自动更新能确定的部分
 
 ```sh
