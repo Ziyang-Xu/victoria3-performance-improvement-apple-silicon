@@ -2,7 +2,7 @@
 
 **简体中文** | [English](en/TROUBLESHOOTING.md) · [首页](../README.md)
 
-适用于 Steam 版《维多利亚 3》1.15.3（Windows x64）。标准包共 **9 个文件**（新增中英文 Steam 一键启动脚本 `设置Steam一键启动.cmd`、`Setup_Steam_Launch.cmd` 及 `setup_steam_launch.ps1`）。`Play.exe` 启动游戏后默认在后台静默检查更新并在退出后替换；无参数双击 `Play.exe` 默认请求 Steam 启动游戏，用 `--launcher` 或 `--dowser` 可直接打开 Paradox 启动器。
+适用于 Steam 版《维多利亚 3》1.15.3（Windows x64）。标准包共 **10 个文件**（内置统一原生 Mod 框架宿主 `V3ModFramework.dll` 及中英文 Steam 一键启动脚本 `设置Steam一键启动.cmd`、`Setup_Steam_Launch.cmd`、`setup_steam_launch.ps1`）。`Play.exe` 启动游戏后默认在后台静默检查更新并在退出后替换；无参数双击 `Play.exe` 默认请求 Steam 启动游戏，用 `--launcher` 或 `--dowser` 可直接打开 Paradox 启动器。
 
 ## 如何确认补丁已生效
 
@@ -28,11 +28,11 @@
 - 关闭游戏。在[发布页](https://github.com/NoFires/victoria3-performance-improvement/releases)下载同一版本的 Windows ZIP 和 `SHA256SUMS.txt`。在下载目录打开 PowerShell，将下面的文件名替换为实际名称。
 
   ```powershell
-  Get-FileHash -Algorithm SHA256 -LiteralPath '.\V3Performance-v0.4.3-win64-v3-1.15.3.zip'
+  Get-FileHash -Algorithm SHA256 -LiteralPath '.\V3Performance-v0.5.5-win64-v3-1.15.3.zip'
   ```
 
 - 将输出的 `Hash` 与校验文件中 **ZIP 文件名对应的一行** 比较，忽略大小写。若不一致，停止安装并重新下载。校验文件也列出了各个 DLL 的哈希值，切勿用 ZIP 的哈希值核对 DLL。
-- 标准包共 **9 个文件**。`binaries\` 下应并列放置 `victoria3.exe`、`version.dll` 和 `V3Performance\`（含 `Play.exe`、4 个核心 DLL、`设置Steam一键启动.cmd`、`Setup_Steam_Launch.cmd`、`setup_steam_launch.ps1`）。如果其他插件已占用 `version.dll`，请勿覆盖。目录结构见[安装与使用](../README.md#安装与使用)。
+- 标准包共 **10 个文件**。`binaries\` 下应并列放置 `victoria3.exe`、`version.dll` 和 `V3Performance\`（含 `Play.exe`、4 个核心优化 DLL、统一原生 Mod 框架宿主 `V3ModFramework.dll`、`设置Steam一键启动.cmd`、`Setup_Steam_Launch.cmd`、`setup_steam_launch.ps1`）。如果其他插件已占用 `version.dll`，请勿覆盖。目录结构见[安装与使用](../README.md#安装与使用)。
 
 ## 自动更新、Steam 一键启动与画面防撕裂
 
@@ -50,9 +50,12 @@
 |---|---|
 | `ram_total_mb` / `ram_avail_mb` / `low_mem_mode` / `cpu_logical` / `cmd_taskthreads` / `env_overrides` | 会话启动时的硬件内存、低内存模式判定、`-taskthreads` 数值与显式 `V3PERF_*` 覆写开关。 |
 | `[diag_runtime]` 末尾 `last_h` / `gen` | 最后观测到的游戏内逻辑小时与热加入/读档会话代次。 |
+| `[diag_pdx_logs]` 中的 `xN` | 按源文件名、行号、类别和级别合并计数，只显示该组首条消息。不能据此判断最后一条错误或某个对象的报错次数。 |
 | `[diag_sync]` | `checks`/`equal`/`first_tick`/`last_tick`/`first_diff_tick`/`first_diff_h`/`oos_role`/`oos_gen`（房主仅触发 `oos_detected` 时也会保留 `first_diff_h`）。 |
 | `oos_diff:` | 最多完整输出 **32 项**失配类别 `[idx:cat local!=remote]`（超限追加 `(+N_more)`；数组长度不等输出 `cnt_mismatch=L:R`）。 |
-| `[diag_mp_modules]` | 实际挂载状态：`infra_fix`、`oos_fast`、`multicore_boost`（`pool_hook`/`trade_hook`/`lpt_hook`）、`form_astar_cfg`/`navy_prep_cfg`/`bldg_eval_cfg`、`low_mem`、`shader_mini`、`font_ro`。 |
+| `[diag_mp_modules]` | `form_astar_cfg`、`navy_prep_cfg`、`bldg_eval_cfg` 只反映配置，不能证明挂钩已安装或本次调用命中。另列 `infra_fix`、`oos_fast`、`load_guard`、`low_mem`、`shader_mini`、`font_ro`。多核挂钩见 `[multicore_boost]` 的 `pool_hook`、`trade_hook`、`lpt_hook`。 |
+| `astar_hits` / `sup_astar_hits` | 普通和补给寻路由补丁处理的次数，包括返回不可达的查询。总部找不到港口位置时，需结合同一存档中的省份控制权和海路连接排查。 |
+| `naval_skips` | 因镜头距离、战争迷雾或重复刷新而跳过的海战地图模型更新次数。该计数不反映战力计算是否成功。 |
 | `[diag_net_opt]` | `net_opt`/`cfg`/`polls`/`xfer_standalone`（公网传输优化状态与轮询计数）。 |
 | `discon`（最多 **8 条**） | 连续断线/重连序列（含原因码、游戏小时、时间及匿名 `peer` 哈希）。 |
 
@@ -115,5 +118,7 @@
 ## 提交反馈
 
 在[问题模板](https://github.com/NoFires/victoria3-performance-improvement/issues/new?template=bug_report.md)填写复现步骤、预期和实际结果。只附相关时间段的日志。若当前文件缺少事发记录，也可查看同目录下的 `v3perf_error.prev.log`。
+
+闪退时，`reason=diag_alert` 只表示触发了诊断快照。若没有 `stage=runtime_crash`，请按出错时间查找 `文档\Paradox Interactive\Victoria 3\crashes\` 下对应的文件夹，附上 `exception.txt` 中的异常码和调用栈，以及 `logs\error.log` 末段。注明当时打开的面板、执行的操作和 Mod 加载顺序。
 
 提交前检查日志和截图，遮盖用户名、个人路径、SteamID、聊天内容和其他玩家信息。保留版本、时间、错误码及模块名。无需公开完整存档或整份日志。

@@ -20,7 +20,8 @@ class BootstrapTest(unittest.TestCase):
     def test_layout(self):
         shared = {CORE / name for name in (
             'V3Performance.dll', 'Play.exe', 'V3Memory.dll', 'V3Scheduler.dll',
-            'V3TaskQueue.dll', '\u8bbe\u7f6eSteam\u4e00\u952e\u542f\u52a8.cmd',
+            'V3TaskQueue.dll', 'V3ModFramework.dll',
+            '\u8bbe\u7f6eSteam\u4e00\u952e\u542f\u52a8.cmd',
             'Setup_Steam_Launch.cmd', 'setup_steam_launch.ps1')}
         for folder, entry in [('dist', Path('version.dll')), ('dist-plugin', PLUGIN)]:
             root = ROOT / folder
@@ -29,7 +30,7 @@ class BootstrapTest(unittest.TestCase):
             for name in shared:
                 self.assertEqual((ROOT / 'dist' / name).read_bytes(), (root / name).read_bytes())
             launcher = (root / CORE / 'Play.exe').read_bytes()
-            for notice in ('LICENSE', 'third_party/minhook/LICENSE.txt'):
+            for notice in ('LICENSE', 'third_party/minhook/LICENSE.txt', 'src/framework/LICENSE'):
                 self.assertTrue((ROOT / notice).read_bytes() in launcher, f'{folder} missing {notice}')
         entry_bytes = (ROOT / 'dist/version.dll').read_bytes()
         self.assertNotIn(b'CryptUnprotectData', entry_bytes)
