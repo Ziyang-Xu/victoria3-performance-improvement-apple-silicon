@@ -165,6 +165,14 @@ python3 mac/scripts/ab.py 场景 --rounds 3 native old:V3PERF_OFF=pop_set new:V3
 - **入口**：改写 16 字节，搬走 4 条指令。蹦床用 x17 返回，因此入口处若已写入 x16/x17、含字面量加载或 `bc.cond`，`relocate` 会拒绝，整批不安装。
 - **符号**：按函数名解析，见 `disasm.py find/show/callers`。全局变量没有稳定名字时用链接地址 `at<T>()`，由 `LC_UUID` 保证版本一致。
 - **不要覆盖正在被游戏映射的 dylib**。启动器和 `bench.py` 都先复制一份再注入。
+- **找“全体在等谁”用 `threads.py`**。它在游戏进程内每 2 毫秒同时抽查模拟线程、主线程和 12 个工作线程的调用栈，再把每个瞬间平分给当时在干活的线程。这样算出的占比就是墙钟：十个线程同时在做的事自动打一折，全体都在等的事全额计入；`narrow` 一栏是最多两个线程在忙的部分，只有它能全额省下来。`sample` 看不出这一点，还会反复暂停整个进程。
+
+  ```sh
+  python3 mac/scripts/threads.py record vc1878            # 用 .local/scenes.json 里的场景跑一局
+  python3 mac/scripts/threads.py steps vc1878             # 按 tick 步骤；后面加函数名则按它调用的函数
+  python3 mac/scripts/threads.py own vc1878 --narrow      # 串行时段里最热的函数和主要调用者
+  python3 mac/scripts/threads.py below vc1878 MoveFormations
+  ```
 - **找热点先用 `diag` 看单 tick 最坏值**，再对准那几天用 `bench.py --start … --sample` 采样。平均采样漏掉过占一半时间的投资尖峰。
 - **迭代计算先数轮数**：“每州选一笔最好的贸易，再全部重选”在 VC 里要转四千轮，原版只有十几轮。单看一轮并不慢，累积起来却是最大的一块。轮与轮之间只有少数输入变化时，保存上一轮的输入和结果，比对后只重算变化的部分，见 `trade_memo.hpp`。
 - **小批量也值得分派**：只剩几个州的轮次改在本线程直接算，反而更慢：不超过两个州时慢 3%，不超过八个州时慢 23%。用自旋等待的线程池，唤醒一次只要几微秒，先量再改。
