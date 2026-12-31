@@ -381,6 +381,10 @@ namespace v3mac::home_seas {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
 }
+namespace v3mac::journal_scan {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
 
 namespace v3mac::sea_distance {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);

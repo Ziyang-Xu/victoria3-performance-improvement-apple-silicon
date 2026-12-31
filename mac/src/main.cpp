@@ -63,6 +63,7 @@ Feature features[] = {
     {"migrant_sort", migrant_sort::collect, migrant_sort::report},
     {"model_list", model_list::collect, model_list::report},
     {"home_seas", home_seas::collect, home_seas::report},
+    {"journal_scan", journal_scan::collect, journal_scan::report},
     {"sea_distance", sea_distance::collect, sea_distance::report},  // asks supply_path whether the network has changed
     {"neighbours", neighbours::collect, neighbours::report},  // watches provinces too, after supply_path
     {"goal_split", goal_split::collect, goal_split::report},

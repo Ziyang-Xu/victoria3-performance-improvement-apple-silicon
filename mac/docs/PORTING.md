@@ -64,7 +64,7 @@
 | 修正器 | 4.9% | 1.4% |
 | 人口增长 | 3.0% | 2.5% |
 
-**Mac 版独有**：`unit_supply`、`unit_count`（部队单位去重）、`naval`（海军登陆）、`goods`（商品读取）、`db_access`（数据库读取）、`model_list`（地图模型名单）、`migrant_sort`（想移民的人群）、`sea_distance`（海岸到港口和总部的距离）、`home_seas`（舰队的母港海域）、`workforce`（建筑的雇员数）、`merge_target`（可合并的人口）、`neighbours`（邻接的州）、`lookups`（按编号取对象）、`ship_usage`（顶栏造船用量）、`profession_cap`（职业人数上限）、`unit_number`（部队编号）、`goal_turns`（AI 目标的轮次）、`goal_split`（把大国的外交看法拆给多个线程）、`lobbies`（游说团）、`objectives`（AI 的地区目标）、`communities`（文化社群）、`dependents`（受抚养人口的去处）、`dead_pop`（合并人口的除名）、`day_lists`（每日人口名单）、`hidden_routes`（别国部队的路线）、`merge_order`（合并前的排序）、`order_memo`（建造效率、成本和旧订单的校验）、`after_order`（下单之后整理队列）、`map_pace`（镜头静止时的地图和烟尘）、`law_memo`（条约里的法律）、`journal_find`（日志查找）、`script_checks`（脚本条件的类型检查）、`votes`（选举计票）、`hire_room`（招工名额）、`movement_support`（政治运动的支持者）、`pop_orders`（州消费汇总）、`sound_guard`（停不下来的音效）、`gui_counts`（军队标记和舰船数）、`goods_pool`（商品表运算）、`prestige_cost`（特色商品比例）、`sol_modifiers`（生活水平加成）、`pop_strength`（政治力量）、`ship_stats`（舰船数值）、`merge_support`（合并人口的支持者）、`unit_modifier`（部队数值）、`flag_strings`（标记文字）、`legitimacy`（合法性）、`army_power`（批量调动的军队战力）、`migration_table`（移民目的地）、`balance`（按耗时和核心快慢分派）、`load_guard`（修复载入时的崩溃）、`read_ahead`（启动时提前读文件）、`load_rest`（加载时主线程不空转）。它们是在 Mac 上采样发现的热点。
+**Mac 版独有**：`unit_supply`、`unit_count`（部队单位去重）、`naval`（海军登陆）、`goods`（商品读取）、`db_access`（数据库读取）、`model_list`（地图模型名单）、`migrant_sort`（想移民的人群）、`sea_distance`（海岸到港口和总部的距离）、`home_seas`（舰队的母港海域）、`journal_scan`（每天翻日志）、`workforce`（建筑的雇员数）、`merge_target`（可合并的人口）、`neighbours`（邻接的州）、`lookups`（按编号取对象）、`ship_usage`（顶栏造船用量）、`profession_cap`（职业人数上限）、`unit_number`（部队编号）、`goal_turns`（AI 目标的轮次）、`goal_split`（把大国的外交看法拆给多个线程）、`lobbies`（游说团）、`objectives`（AI 的地区目标）、`communities`（文化社群）、`dependents`（受抚养人口的去处）、`dead_pop`（合并人口的除名）、`day_lists`（每日人口名单）、`hidden_routes`（别国部队的路线）、`merge_order`（合并前的排序）、`order_memo`（建造效率、成本和旧订单的校验）、`after_order`（下单之后整理队列）、`map_pace`（镜头静止时的地图和烟尘）、`law_memo`（条约里的法律）、`journal_find`（日志查找）、`script_checks`（脚本条件的类型检查）、`votes`（选举计票）、`hire_room`（招工名额）、`movement_support`（政治运动的支持者）、`pop_orders`（州消费汇总）、`sound_guard`（停不下来的音效）、`gui_counts`（军队标记和舰船数）、`goods_pool`（商品表运算）、`prestige_cost`（特色商品比例）、`sol_modifiers`（生活水平加成）、`pop_strength`（政治力量）、`ship_stats`（舰船数值）、`merge_support`（合并人口的支持者）、`unit_modifier`（部队数值）、`flag_strings`（标记文字）、`legitimacy`（合法性）、`army_power`（批量调动的军队战力）、`migration_table`（移民目的地）、`balance`（按耗时和核心快慢分派）、`load_guard`（修复载入时的崩溃）、`read_ahead`（启动时提前读文件）、`load_rest`（加载时主线程不空转）。它们是在 Mac 上采样发现的热点。
 
 ## 画面与模拟的相互等待
 
@@ -170,6 +170,7 @@
 - 海路花费是否变过由 `supply_path` 的路网副本回答：路网有任何改动时才重新比一遍，关掉 `supply_path` 本功能就不生效。
 
 **重复的路线（`route_memo`）。** 部署陆军要给“军队 × 战线”逐对打分，每对都要查一条补给路线，还要估计行军时间，为此向前线的几个集结点各找一次路。
+- **海军不需要这份记忆。** `CNavyAI::UpdateFleetMissions` 也逐对问“这支舰队到不到得了那段海”，但每支舰队的出发点和目标几乎都不同：原版 1880 里 352 次寻路只重复 2 次，VC 加 Morgenröte 213 次重复 27 次，所以没有纳入。这个检查其实只用到“到不到得了”，不看天数；要再省，得改成从舰队出发一次标出所有能到的海，上限约 0.3–0.5%。
 
 - 补给路线只取决于国家和两个端点，近六成是重复查询。
 - 行军路线（`CPathfinder::FindPath`，只处理 `CFormationPathfinder`）还取决于允许的最大花费、陆海类型、通行规则和军队是否已失去国家，这些都放进键里。同一驻地的军队问的是同一条路，重复率 VC 1878 约四成，VC 加 Morgenröte 约一成。
@@ -183,6 +184,13 @@
 
 - 一个单位的补给需求取决于兵种、人数和消耗倍率，倍率又取决于国家、兵营、部队的加成和组织度是否已满。这几个字段都相同的单位只算一次，最后按数量相加。整数加法与次序无关，结果逐位相同。
 - `CountUnits` 按兵种计数，两处调用者对几十个兵种各数一遍全军。改为一遍数清所有兵种。只在这两个只读函数内部有效。
+
+**每天翻日志（`journal_scan`）。** 每个国家的每种日志都有一个对象，不论是否激活：VC 1878 约 1.3 万条，原版 1880 约 3 万条，VC 加 Morgenröte 约 7.6 万条，其中激活的只有百分之几。原版每天串行翻三遍：`UpdateJournalEntries` 找今天轮到的（未激活的每 14 天一次，激活的每 4 天一次，按种类编号和国家编号错开），`RemoveTimedOutJournalEntries` 找会超时的，`CTickTask_UpdateSavedVariables` 给带脚本变量的倒计时（7.6 万条里只有约 240 条带变量）。每条都要从内存里现取两三处。
+- 种类和国家终身不变，所以“哪天轮到”记在一张 6 字节一行的小表里，与管理器的名单逐位对应。平时只比较名单的地址，新增的在末尾，删除时其余的次序不变，按整段对齐就行。同一地址可能换成另一条日志，所以挂住构造函数，新建的都重看。
+- 激活只发生在 `Activate()` 和构造函数里，也挂住；睡着不会通知，但那只会多看一眼。
+- 钩子放在两个函数取名单的地方，只把名单换成筛出来的那些，原版的循环仍逐条判断。因此筛多了没有影响，筛漏了才会错，影子校验比的就是有没有漏。
+- 变量没有好的通知点，仍然全部看一遍，但由多个线程一起看。
+- **试过、没有采用：先把所有条目预取进缓存再让原版翻。** 反而慢一倍多（VC 加 Morgenröte 每次 1.6 → 4.1 毫秒）。处理器的乱序执行本来就会同时等二三十条，简单循环自己已经在预取；多翻一遍还把别的数据挤出缓存。能不碰才有用。
 
 **舰队的母港海域（`home_seas`）。** 海军 AI 给“舰队 × 海域”逐对打分，其中一项是这段海是否靠着舰队的母港总部。原版每次都先列出该总部控制的全部省份，再列出与它们相邻的全部海域，最后只问其中有没有这一段。一国考虑舰队期间没有人移动，所以每个总部只求一次。VC 1878 一局问 7,200 次，只有 41 次是第一次问。
 
