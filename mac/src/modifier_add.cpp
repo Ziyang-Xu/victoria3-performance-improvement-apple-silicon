@@ -31,7 +31,8 @@ Split split, split_clear;
 
 bool ours(ModifierMap& to, std::uint64_t wanted, const ModifierMap& from, std::int64_t factor, std::int32_t& applied) {
     if (!factor) return applied = 0, true;
-    const void* types = db_access::database(at<void*>(0x106c6c280));  // CModifierTypeDefinitionDatabase
+    static constinit db_access::Database types_database(0x106c6c280);  // CModifierTypeDefinitionDatabase
+    const void* types = types_database.get();
     if (!types || read<std::uint32_t>(types, 0xf30) || &to == &from) return false;
     const auto count = read<std::int32_t>(types, 0xfdc);
     if (count != read<std::int32_t>(types, 0xbc)) return false;

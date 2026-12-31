@@ -131,23 +131,32 @@ void round(Search& search) {
         expect(place.number == static_cast<Index>(i) && net.nodes[at] == node && place.land == (i < lands) && place.gate == ((spot->flags & 0x200) != 0), "place of a node");
         expect(net.provinces[at].own == node->province && net.provinces[at].gate == spot->gate, "provinces of a node");
     }
-    // As CFormationPathfinder::IsConnectionValid: straits of their own, otherwise it depends on the node.
-    std::set<std::pair<const void*, int>> shut;
-    for (const auto* node : all) for (int kind = 0; kind < 3; ++kind) if (!pick(7)) shut.insert({node, kind});
-    const auto valid = [&](const void* connection, const void* node) {
+    // As CFormationPathfinder::IsConnectionValid: straits of their own, open sea, otherwise it depends on
+    // the state that a province is in.
+    std::vector<std::int32_t> states(9);
+    for (auto& s : states) s = pick(6);
+    std::set<std::pair<std::int32_t, bool>> shut;
+    for (int s = 0; s < 6; ++s) for (const bool land_way : {false, true}) if (!pick(4)) shut.insert({s, land_way});
+    const auto valid = [&](const void* connection, const void* to) {
         const auto type = type_of(connection);
         if (type == 0) return false;
         if (type == 4 || type >= 8) return static_cast<const FakeConnection*>(connection)->cost % 7 != 3;
-        return !shut.count({node, type <= 2 ? 0 : type == 6 ? 1 : 2});
+        const auto* node = static_cast<const FakeNode*>(to);
+        const auto* spot = static_cast<const NodeDefinition*>(node->definition);
+        const bool gate = type > 2 && spot->flags & 0x200;
+        if (type != 1 && type != 2 && type != 6 && !gate) return true;
+        const std::size_t province = gate ? spot->gate : node->province;
+        return province >= states.size() || !shut.count({states[province], type <= 2});
     };
     // A second pass asks the same again after some places have opened or closed: what is remembered must
     // be what a search would find now.
     Memory memory(2);
-    std::uint64_t version = 1;
+    Changes changes;
+    Access access;
     std::vector<std::pair<std::size_t, std::size_t>> asked;
     for (int i = 0; i < 16; ++i) {
         if (i == 4 && m) {  // costs change
-            ++version;
+            changes.anything();
             for (int j = pick(6); j-- > 0;) {
                 auto& c = links[static_cast<std::size_t>(pick(m))];
                 c.cost = pick(300000000);
@@ -165,8 +174,14 @@ void round(Search& search) {
         }
         const bool again = i >= 8 && !asked.empty();
         if (again && !pick(3)) {
-            const std::pair<const void*, int> one{all[static_cast<std::size_t>(pick(n))], pick(3)};
-            if (!shut.erase(one)) shut.insert(one);
+            if (pick(2)) {  // a state opens or closes
+                const std::pair<std::int32_t, bool> one{pick(6), pick(2)};
+                if (!shut.erase(one)) shut.insert(one);
+            } else {  // a province changes hands
+                const auto province = static_cast<std::uint16_t>(pick(9));
+                states[province] = pick(6);
+                changes.province(province);
+            }
         }
         const auto [s, g] = again ? asked[static_cast<std::size_t>(pick(static_cast<int>(asked.size())))] : std::pair{static_cast<std::size_t>(pick(n)), static_cast<std::size_t>(pick(n))};
         if (s == g) continue;
@@ -180,10 +195,14 @@ void round(Search& search) {
         std::vector<Memory::Question> questions;
         std::vector<Index> steps;
         bool known = false;
-        const bool recalled = memory.recall(key, version, known, steps, [&](const Memory::Question& q) { return valid(net.connections[q.edge], net.nodes[q.place]) == static_cast<bool>(q.allowed); });
-        const auto answer = search.run(net, start, goal, rules, [&](Index edge, Index place, Search::Kind) {
-            const bool allowed = valid(net.connections[edge], net.nodes[place]);
-            questions.push_back({edge, place, allowed});
+        const bool recalled = memory.recall(key, changes, known, steps, [&](const Memory::Question& q) { return valid(net.connections[q.edge], net.nodes[q.place]) == static_cast<bool>(q.allowed); });
+        access.begin();
+        const auto answer = search.run(net, start, goal, rules, [&](Index edge, Index place, Search::Kind kind) {
+            const bool allowed = access(net, states, place, kind, [&] {
+                questions.push_back({edge, place, valid(net.connections[edge], net.nodes[place])});
+                return static_cast<bool>(questions.back().allowed);
+            });
+            expect(allowed == valid(net.connections[edge], net.nodes[place]), "asked once per state");
             return allowed;
         });
         expect(answer != Answer::unable, "numbers fit");
@@ -192,7 +211,7 @@ void round(Search& search) {
         std::vector<Index> now;
         if (ours) search.walk(net, goal, [&](Index edge, Index, Index) { now.push_back(edge); });
         if (recalled) ++remembered, expect(known == ours && steps == now, "what is remembered");
-        else memory.keep(key, version, ours, now, questions);
+        else memory.keep(key, changes.now(), ours, now, questions, access.provinces);
         if (!there || !ours) continue;
         ++found;
         auto at = goal;

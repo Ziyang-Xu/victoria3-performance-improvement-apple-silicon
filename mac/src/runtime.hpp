@@ -40,6 +40,8 @@ struct Hook {
     void* replacement;
     void** original;  // receives a trampoline to the native function
 };
+// Has the next `install` write these words over the game's code, unless one of its hooks is there.
+void overwrite(const void* target, const std::uint32_t* words, std::size_t count);
 // Installs all hooks or none. Call only while the process is single threaded.
 bool install(const Hook* hooks, std::size_t count);
 

@@ -1,5 +1,6 @@
 #include "runtime.hpp"
 #include "split.hpp"
+#include <algorithm>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -175,17 +176,27 @@ bool replace_pages(std::uintptr_t begin, std::size_t size, const std::vector<std
     return ok;
 }
 
+struct Piece { std::uintptr_t begin; std::vector<std::uint32_t> words; };
+std::vector<Piece> pieces;
+
 } // namespace
 
+void overwrite(const void* target, const std::uint32_t* words, std::size_t count) {
+    pieces.push_back({reinterpret_cast<std::uintptr_t>(target), {words, words + count}});
+}
+
 bool install(const Hook* hooks, std::size_t count) {
-    if (!count) return true;
+    if (!count && pieces.empty()) return true;
     const auto task = mach_task_self();
-    const std::size_t bytes = (count * kSlot * 4 + kPage - 1) & ~(kPage - 1);
+    const std::size_t bytes = (std::max<std::size_t>(count, 1) * kSlot * 4 + kPage - 1) & ~(kPage - 1);
     mach_vm_address_t pool = 0;
     if (mach_vm_allocate(task, &pool, bytes, VM_FLAGS_ANYWHERE)) return false;
     auto* slots = reinterpret_cast<std::uint32_t*>(pool);
     std::vector<std::pair<std::uintptr_t, std::uint32_t>> edits;
     std::vector<std::uintptr_t> pages;
+    const auto add = [&](std::uintptr_t page) {
+        if (std::find(pages.begin(), pages.end(), page) == pages.end()) pages.push_back(page);
+    };
     for (std::size_t i = 0; i < count; ++i) {
         const auto target = reinterpret_cast<std::uintptr_t>(hooks[i].target);
         if (target < image().text_begin || target + 16 > image().text_end || target % 4 ||
@@ -198,12 +209,23 @@ bool install(const Hook* hooks, std::size_t count) {
         const std::uint32_t patch[] = {0x58000050, 0xd61f0200, static_cast<std::uint32_t>(to),  // ldr x16,#8 ; br x16
                                        static_cast<std::uint32_t>(to >> 32)};
         for (unsigned k = 0; k < 4; ++k) edits.emplace_back(target + k * 4, patch[k]);
-        for (auto page : {target & ~(kPage - 1), (target + 15) & ~(kPage - 1)}) {
-            bool seen = false;
-            for (auto p : pages) seen |= p == page;
-            if (!seen) pages.push_back(page);
-        }
+        for (auto page : {target & ~(kPage - 1), (target + 15) & ~(kPage - 1)}) add(page);
     }
+    for (const auto& [begin, words] : pieces) {
+        const auto end = begin + words.size() * 4;
+        bool free = begin >= image().text_begin && end <= image().text_end && begin % 4 == 0;
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto target = reinterpret_cast<std::uintptr_t>(hooks[i].target);
+            free &= target >= end || target + 16 <= begin;
+        }
+        if (!free) {
+            log("code at %#lx left as it is", begin - image().slide);
+            continue;
+        }
+        for (std::size_t k = 0; k < words.size(); ++k) edits.emplace_back(begin + k * 4, words[k]);
+        for (auto page = begin & ~(kPage - 1); page < end; page += kPage) add(page);
+    }
+    pieces.clear();
     if (mach_vm_protect(task, pool, bytes, false, VM_PROT_READ | VM_PROT_EXECUTE)) return false;
     sys_icache_invalidate(slots, bytes);
     for (std::size_t i = 0; i < count; ++i) {

@@ -59,9 +59,12 @@ List list_at(const void* object, std::size_t offset) { return {read<const void* 
 bool ask(const void* object, std::size_t method) { return read<int (*)(const void*)>(read<const void*>(object, 0), method)(object) != 0; }
 
 bool look_up(Known& all) {
-    const auto* const stances = db_access::database(at<void*>(0x106c54818));  // CAIStrategicRegionStanceTypeDatabase
-    const auto* const regions = db_access::database(at<void*>(0x106c4e4e8));  // CStrategicRegionsDatabase
-    const auto* const types = db_access::database(at<void*>(0x106c562f8));    // CAIRegionalObjectiveTypeDatabase
+    static constinit db_access::Database stances_database(0x106c54818);  // CAIStrategicRegionStanceTypeDatabase
+    const auto* const stances = stances_database.get();
+    static constinit db_access::Database regions_database(0x106c4e4e8);  // CStrategicRegionsDatabase
+    const auto* const regions = regions_database.get();
+    static constinit db_access::Database types_database(0x106c562f8);  // CAIRegionalObjectiveTypeDatabase
+    const auto* const types = types_database.get();
     if (!stances || !regions || !types) return false;
     all = {read<const void*>(stances, 0xf68), list_at(regions, 0xf68), list_at(types, 0xb0)};
     return true;

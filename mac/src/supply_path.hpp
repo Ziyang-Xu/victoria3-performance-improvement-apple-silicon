@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cmath>
 #include <limits>
+#include <mutex>
 #include <utility>
 #include <vector>
 
@@ -318,8 +319,66 @@ public:
     }
 };
 
+// Whether the country may pass, as CFormationPathfinder::IsConnectionValid says. Except at straits that
+// depends only on the state on the far side, or on the one that controls the passage there, and on
+// whether the way is over land: then the game may be asking for no country in particular.
+class Access {
+    struct Known { std::uint64_t key; std::uint32_t round; bool allowed; };
+    std::vector<Known> known_ = std::vector<Known>(2048);
+    std::uint32_t round_ = 0;
+
+public:
+    std::vector<std::uint16_t> provinces;  // whose states mattered
+
+    void begin() {
+        provinces.clear();
+        if (++round_ == 0) known_.assign(known_.size(), Known{}), round_ = 1;
+    }
+    template<class Ask>
+    bool operator()(const Network& net, const std::vector<std::int32_t>& states, Index place, Search::Kind kind, Ask&& ask) {
+        const bool gate = net.places[place].gate && kind != Search::kLand;
+        if (kind == Search::kSea && !gate) return true;
+        const auto province = gate ? net.provinces[place].gate : net.provinces[place].own;
+        if (kind == Search::kEach || province >= states.size()) return ask();
+        provinces.push_back(province);
+        const auto key = std::uint64_t{static_cast<std::uint32_t>(states[province])} << 1 | (kind == Search::kLand);
+        auto& known = known_[key % known_.size()];
+        if (known.round != round_ || known.key != key) known = {key, round_, ask()};
+        return known.allowed;
+    }
+};
+
+// When something that a search reads was last changed, counted in changes: the state that a province is
+// in, or anything else.
+class Changes {
+    std::mutex mutex_;
+    std::atomic<std::uint64_t> now_{1}, all_{1};
+    std::vector<std::atomic<std::uint64_t>> provinces_ = std::vector<std::atomic<std::uint64_t>>(1 << 16);
+
+    void set(std::atomic<std::uint64_t>& place) {
+        std::lock_guard guard(mutex_);
+        const auto next = now_.load(std::memory_order_relaxed) + 1;
+        place.store(next, std::memory_order_relaxed);
+        now_.store(next, std::memory_order_release);
+    }
+
+public:
+    void province(std::uint16_t id) { set(provinces_[id]); }
+    void anything() { set(all_); }
+    std::uint64_t now() const { return now_.load(std::memory_order_acquire); }
+    std::uint64_t last_of_all() const { return all_.load(std::memory_order_acquire); }
+    // Whether these provinces, and all that is no province's, are as they were.
+    bool spared(std::uint64_t since, const std::vector<std::uint16_t>& provinces) const {
+        if (last_of_all() > since) return false;
+        std::uint64_t latest = 0;
+        for (const auto id : provinces) latest = std::max(latest, provinces_[id].load(std::memory_order_relaxed));
+        return latest <= since;
+    }
+};
+
 // Finished searches. One goes the same way again if the network has not changed and every question it
-// asked (may this country pass here?) has the same answer now, whatever has happened in between.
+// asked (may this country pass here?) has the same answer now, whatever has happened in between. A
+// question is asked once per state, so the provinces it came past have to be in the same states.
 class Memory {
 public:
     struct Question { Index edge, place : 31, allowed : 1; };
@@ -341,16 +400,18 @@ public:
 
     // same(question): whether its answer still holds. The steps are edges, from the goal back.
     template<class Same>
-    bool recall(const Key& key, std::uint64_t version, bool& found, std::vector<Index>& steps, Same&& same) {
+    bool recall(const Key& key, const Changes& changes, bool& found, std::vector<Index>& steps, Same&& same) {
         auto* const set = set_of(key);
         for (std::size_t i = 0; i < kWays; ++i) {
             auto& e = set[i];
             const Turn turn(e);
             if (!turn.mine || !e.used || !(e.key == key)) continue;
-            if (e.version != version) return false;
+            const auto now = changes.now();
+            if (e.version != now && !changes.spared(e.version, e.provinces)) return false;
             for (const auto& question : e.questions)
                 if (!same(question)) return false;
             e.used = clock_.fetch_add(1, std::memory_order_relaxed) + 1;
+            e.version = now;
             found = e.found;
             steps = e.steps;
             return true;
@@ -358,8 +419,8 @@ public:
         return false;
     }
     // Takes the place of an older answer to the same, or else of the one not used for longest.
-    void keep(const Key& key, std::uint64_t version, bool found, const std::vector<Index>& steps, const std::vector<Question>& questions) {
-        if (questions.size() > kMost || steps.size() > kMost) return;
+    void keep(const Key& key, std::uint64_t version, bool found, const std::vector<Index>& steps, const std::vector<Question>& questions, const std::vector<std::uint16_t>& provinces) {
+        if (questions.size() > kMost || steps.size() > kMost || provinces.size() > 16 * kMost) return;
         auto* const set = set_of(key);
         Entry* oldest = nullptr;
         std::uint64_t used = ~std::uint64_t{0};
@@ -373,7 +434,7 @@ public:
         const Turn turn(*oldest);
         if (!turn.mine) return;
         auto& e = *oldest;
-        e.used = clock_.fetch_add(1, std::memory_order_relaxed) + 1, e.found = found, e.version = version, e.key = key, e.steps = steps, e.questions = questions;
+        e.used = clock_.fetch_add(1, std::memory_order_relaxed) + 1, e.found = found, e.version = version, e.key = key, e.steps = steps, e.questions = questions, e.provinces = provinces;
     }
 
 private:
@@ -385,6 +446,7 @@ private:
         Key key{};
         std::vector<Index> steps;
         std::vector<Question> questions;
+        std::vector<std::uint16_t> provinces;
     };
     struct Turn {  // nobody waits: a thread that comes second searches
         Entry& entry;

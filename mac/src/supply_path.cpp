@@ -64,7 +64,7 @@ Develop native_develop;
 SetState native_set_state;
 Areas native_areas;
 std::uint64_t shadow = 0;
-std::atomic<std::uint64_t> calls, found_count, visited, checked, mismatched, asked, developed, moved, outdated, repeats, changes;
+std::atomic<std::uint64_t> calls, found_count, visited, checked, mismatched, asked, developed, moved, outdated, repeats;
 Split split;
 
 struct Scratch : Path {
@@ -84,8 +84,7 @@ struct Copy {
 std::atomic<Copy*> current;
 std::atomic<std::uint64_t> age;  // the game has worked out the whole network anew this many times
 
-std::atomic<std::uint64_t> version;  // of all that a search reads from the network
-void change() { version.fetch_add(1, std::memory_order_relaxed); if (counting()) changes.fetch_add(1, std::memory_order_relaxed); }
+Changes changes;  // of all that a search reads from the network
 
 const Copy* copy(const void* manager) {
     const auto source = Network::source(manager, *at<const std::int64_t*>(0x106dde600));
@@ -108,7 +107,7 @@ const Copy* copy(const void* manager) {
                 for (std::size_t i = 0; i < latest->states.size(); ++i) latest->states[i] = read<std::int32_t>(latest->province(i), 0x14);
             }
             log("supply_path network: %d places on land, %d at sea, %zu connection ends, %zu provinces%s", source.lands, source.seas, latest->net.edges.size(), latest->states.size(), latest->usable ? "" : ", not usable");
-            change();
+            changes.anything();
             current.store(latest.get(), std::memory_order_release);
             c = latest.get();
         }
@@ -123,7 +122,7 @@ void on_recalculate(void* manager) {
 
 void on_areas(void* manager, const void* region, std::uint64_t authorize) {
     native_areas(manager, region, authorize);
-    change();
+    changes.anything();
 }
 
 void on_develop(const void* region, const void* manager, std::uint64_t authorize) {
@@ -136,7 +135,7 @@ void on_develop(const void* region, const void* manager, std::uint64_t authorize
     bool changed = false;
     for (std::int32_t i = 0; i < count; ++i)
         if (!c->net.refresh(connections[i], changed)) c->usable = false;
-    if (changed) change();
+    if (changed) changes.anything();
     if (counting()) developed.fetch_add(1, std::memory_order_relaxed);
 }
 
@@ -147,35 +146,10 @@ void on_set_state(void* province, const void* state) {
     const auto id = read<std::uint32_t>(province, 0x10);
     if (const auto now = read<std::int32_t>(province, 0x14); id < c->states.size() && c->province(id) == province && c->states[id] != now) {
         c->states[id] = now;
-        change();
+        changes.province(static_cast<std::uint16_t>(id));
     }
     if (counting()) moved.fetch_add(1, std::memory_order_relaxed);
 }
-
-// Whether the country may pass, as CFormationPathfinder::IsConnectionValid says. Except at straits that
-// depends only on the state on the far side, or on the one that controls the passage there, and on
-// whether the way is over land: then the game may be asking for no country in particular.
-class Access {
-    struct Known { std::uint64_t key; std::uint32_t round; bool allowed; };
-    std::vector<Known> known_ = std::vector<Known>(2048);
-    std::uint32_t round_ = 0;
-
-public:
-    void begin() {
-        if (++round_ == 0) known_.assign(known_.size(), Known{}), round_ = 1;
-    }
-    template<class Ask>
-    bool operator()(const Copy& c, Index place, Search::Kind kind, Ask&& ask) {
-        const bool gate = c.net.places[place].gate && kind != Search::kLand;
-        if (kind == Search::kSea && !gate) return true;
-        const auto province = gate ? c.net.provinces[place].gate : c.net.provinces[place].own;
-        if (kind == Search::kEach || province >= c.states.size()) return ask();
-        const auto key = std::uint64_t{static_cast<std::uint32_t>(c.states[province])} << 1 | (kind == Search::kLand);
-        auto& known = known_[key % known_.size()];
-        if (known.round != round_ || known.key != key) known = {key, round_, ask()};
-        return known.allowed;
-    }
-};
 
 End end_at(const Network& net, Index place) { return {{net.places[place].x, net.places[place].y}, true, net.nodes[place]}; }
 
@@ -195,19 +169,19 @@ std::optional<bool> ours(const void* finder, Path& path) {
     static thread_local std::vector<Memory::Question> questions;
     static Memory memory(1024);
     const Memory::Key key{read<std::uint64_t>(finder, 0xb8), read<std::uint32_t>(finder, 0xa0) * 256ull + read<std::uint8_t>(finder, 0xcc), start, goal, rules};
-    const auto now = version.load(std::memory_order_relaxed);
     bool found = false;
-    if (memory.recall(key, now, found, steps, [&](const Memory::Question& q) { return valid(finder, net.connections[q.edge], net.nodes[q.place]) == static_cast<bool>(q.allowed); })) {
+    if (memory.recall(key, changes, found, steps, [&](const Memory::Question& q) { return valid(finder, net.connections[q.edge], net.nodes[q.place]) == static_cast<bool>(q.allowed); })) {
         if (counting()) repeats.fetch_add(1, std::memory_order_relaxed);
     } else {
         static thread_local Search search;
         static thread_local Access access;
+        const auto now = changes.now();
         search.visited = 0;
         access.begin();
         questions.clear();
         steps.clear();
         const auto answer = search.run(net, start, goal, rules, [&](Index edge, Index place, Search::Kind kind) {
-            return access(*c, place, kind, [&] {
+            return access(net, c->states, place, kind, [&] {
                 const bool allowed = valid(finder, net.connections[edge], net.nodes[place]);
                 questions.push_back({edge, place, allowed});
                 return allowed;
@@ -216,7 +190,7 @@ std::optional<bool> ours(const void* finder, Path& path) {
         if (answer == Answer::unable) return {};
         found = answer == Answer::found;
         if (found) search.walk(net, goal, [&](Index edge, Index, Index) { steps.push_back(edge); });
-        memory.keep(key, now, found, steps, questions);
+        memory.keep(key, now, found, steps, questions, access.provinces);
         if (counting()) visited.fetch_add(search.visited, std::memory_order_relaxed), asked.fetch_add(questions.size(), std::memory_order_relaxed);
     }
     if (counting()) found_count.fetch_add(found, std::memory_order_relaxed);
@@ -273,7 +247,34 @@ bool on_find(void* finder, Path& path) {
     return *result;
 }
 
+// What the ways at sea cost, as of the last time that anything in the network changed.
+struct Costs {
+    std::uint64_t age = 0;
+    Network::Source from{};
+    std::vector<std::int64_t> values;
+};
+
 } // namespace
+
+Seas seas(const void* manager) {
+    static std::atomic<std::uint64_t> seen{~std::uint64_t{0}}, serial{0};
+    static std::mutex mutex;
+    static Costs last;
+    const auto* c = game_state_at ? copy(manager) : nullptr;  // null: this feature is off
+    if (!c) return {};
+    const auto answer = [&] { return Seas{serial.load(std::memory_order_relaxed), c->states.data(), c->states.size()}; };
+    const auto now = changes.last_of_all();
+    if (seen.load(std::memory_order_acquire) == now) return answer();
+    std::lock_guard guard(mutex);
+    if (seen.load(std::memory_order_relaxed) == now) return answer();
+    std::vector<std::int64_t> costs;
+    for (std::size_t i = 0; i < c->net.edges.size(); ++i)
+        if (const auto type = c->net.edges[i].type; !over_land(type) && type != 6) costs.push_back(read<std::int64_t>(c->net.connections[i], 0x20));
+    if (!serial.load(std::memory_order_relaxed) || last.age != c->age || !(last.from == c->net.from) || last.values != costs) serial.fetch_add(1, std::memory_order_relaxed);
+    last = {c->age, c->net.from, std::move(costs)};
+    seen.store(now, std::memory_order_release);
+    return answer();
+}
 
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
     if (const char* text = std::getenv("V3PERF_SHADOW")) shadow = std::strtoull(text, nullptr, 10);
@@ -293,7 +294,7 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
 
 void report() {
     const auto each = [](const auto& sum) { return calls > repeats ? double(sum) / double(calls - repeats) : 0; };
-    log("supply_path calls=%llu repeats=%llu network changes=%llu found=%llu, each search visited=%.0f asked=%.0f, regions developed %llu, provinces moved %llu, checked=%llu mismatched=%llu outdated=%llu", calls.load(), repeats.load(), changes.load(), found_count.load(),
+    log("supply_path calls=%llu repeats=%llu network changes=%llu found=%llu, each search visited=%.0f asked=%.0f, regions developed %llu, provinces moved %llu, checked=%llu mismatched=%llu outdated=%llu", calls.load(), repeats.load(), changes.now(), found_count.load(),
         each(visited), each(asked), developed.load(), moved.load(), checked.load(), mismatched.load(), outdated.load());
     split.report("supply_path");
 }

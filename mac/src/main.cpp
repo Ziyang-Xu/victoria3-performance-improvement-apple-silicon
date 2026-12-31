@@ -57,6 +57,13 @@ Feature features[] = {
     {"db_access", db_access::collect, db_access::report},
     {"ship_usage", ship_usage::collect, ship_usage::report},
     {"supply_path", supply_path::collect, supply_path::report},  // path_reach looks first
+    {"merge_target", merge_target::collect, merge_target::report},
+    {"workforce", workforce::collect, workforce::report},
+    {"sea_distance", sea_distance::collect, sea_distance::report},  // asks supply_path whether the network has changed
+    {"neighbours", neighbours::collect, neighbours::report},  // watches provinces too, after supply_path
+    {"goal_split", goal_split::collect, goal_split::report},
+    {"lobbies", lobbies::collect, lobbies::report},
+    {"lookups", lookups::collect, lookups::report},
     {"path_reach", path_reach::collect, path_reach::report},
     {"route_memo", route_memo::collect, route_memo::report},
     {"pop_orders", pop_orders::collect, pop_orders::report},

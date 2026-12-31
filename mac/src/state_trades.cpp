@@ -107,7 +107,8 @@ thread_local Context context;
 bool prepare() {
     const auto number = goods();
     const db_access::Goods all = db_access::goods();
-    const void* needs = db_access::database(at<void*>(0x106c6cd90));  // CPopNeedDatabase
+    static constinit db_access::Database needs_database(0x106c6cd90);  // CPopNeedDatabase
+    const void* needs = needs_database.get();
     if (number < 1 || number > kMaxGoods || !all.usable() || all.count() != number || !needs || read<std::int32_t>(needs, 0xf84) < number) return false;
     const auto* by_good = read<const std::uint8_t*>(needs, 0xf78);
     for (std::int32_t g = 0; g < number; ++g) {

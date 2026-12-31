@@ -319,6 +319,47 @@ void report();
 namespace v3mac::supply_path {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
+struct Seas {
+    std::uint64_t serial = 0;  // the same as before: every way at sea costs what it did; 0: not known
+    const std::int32_t* states = nullptr;  // of the provinces
+    std::size_t provinces = 0;
+};
+Seas seas(const void* manager);
+}
+
+namespace v3mac::workforce {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
+namespace v3mac::merge_target {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
+namespace v3mac::lookups {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
+namespace v3mac::goal_split {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
+namespace v3mac::lobbies {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
+namespace v3mac::neighbours {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
+namespace v3mac::sea_distance {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
 }
 
 namespace v3mac::path_reach {
