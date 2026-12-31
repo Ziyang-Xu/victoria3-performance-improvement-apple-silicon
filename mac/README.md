@@ -123,10 +123,14 @@ M4 MacBook Air 上，最高速、无人操作时与未打补丁的游戏交替�
 xcode-select --install          # 只需一次，提供编译器
 mac/build.sh                    # 编译到 dist-mac/，并运行离线测试
 python3 mac/scripts/play.py --check   # 检查补丁与游戏版本
-python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
+python3 mac/scripts/launcher.py --app   # 生成双击图标 dist-mac/Victoria 3 加速版.app
 ```
 
-不修改游戏文件，也不改存档格式。直接从 Steam 启动就是原版。Mod 组合沿用官方启动器上次选择的那一套，要更换请先在官方启动器里选好。启动时读过的文件名单存在 `~/Library/Caches/v3perf/`，删掉也只是下次启动重新记录。日志在 `.local/play.log`，出现 `active features=…` 表示已生效。游戏更新后版本不符，启动器会拒绝启动；补丁自身也会再核对一次并停用。
+**平时玩**：双击“Victoria 3 加速版”，照常在官方启动器里选播放集，点“开始游戏”，进入的就是带补丁的游戏；启动器里的版本号后面会显示“+ 加速补丁”。图标可以移到桌面或程序坞，但项目文件夹不能搬走，搬走后要重新生成。不用图标时，`python3 mac/scripts/launcher.py` 效果相同；`python3 mac/scripts/play.py` 跳过启动器，直接进入游戏（Steam 需已登录）。
+
+启动器读的是 `~/Library/Application Support/v3perf/` 里的一份设置，只把“开始游戏”改成先载入补丁，其余都是指向游戏文件夹的链接，每次打开重新生成。Paradox 启动器已经开着时要先关掉，否则它启动的仍是原版。不能改用给启动器设置 `DYLD_INSERT_LIBRARIES` 的办法：它会调用系统自带的工具，那些工具载入不了补丁，会直接退出。
+
+不修改游戏文件，也不改存档格式。直接从 Steam 或原来的图标启动就是原版。用 `play.py` 时，Mod 组合沿用官方启动器上次选择的那一套。启动时读过的文件名单存在 `~/Library/Caches/v3perf/`，删掉也只是下次启动重新记录。日志在 `~/Library/Application Support/v3perf/play.log`（用 `play.py` 时在 `.local/play.log`），出现 `active features=…` 表示已生效。游戏更新后版本不符，启动器会拒绝启动；补丁自身也会再核对一次并停用。
 
 ## 功能
 
