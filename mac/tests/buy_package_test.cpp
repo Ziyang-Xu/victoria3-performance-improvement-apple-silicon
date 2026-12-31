@@ -222,6 +222,21 @@ int main() {
         state.prestige = nullptr;
     }
     expect(!blocks, "all memory is given back");
+
+    // The prestige share is worked out once, and again after the pool has changed.
+    for (const std::int64_t value : {std::int64_t{0}, std::int64_t{1}, fixed::kOne, std::int64_t{INT32_MAX}, std::int64_t{1} << 40, std::int64_t{-1}}) {
+        Pool pool = new_pool();
+        int asked = 0;
+        const auto work_out = [&](const void* of) { ++asked; expect(of == &pool, "the pool that is meant"); return value; };
+        expect(pool.prestige_share == 0 && share(pool, work_out) == 0 && !asked, "nothing to work out without prestige goods");
+        pool.prestige_count = 1;
+        const bool fits = value >= 0 && value < INT32_MAX;
+        for (int i = 0; i < 3; ++i) expect(share(pool, work_out) == value, "the share");
+        expect(asked == (fits ? 1 : 3), "a share that fits is kept");
+        forget_share(pool);
+        expect(share(pool, work_out) == value && asked == (fits ? 2 : 4), "forgotten once the pool changes");
+        pool.prestige_count = 0;
+    }
     expect(compared > 1000 && strange > 20, "both kinds of wealth levels were tried");
     std::printf("buy_package: %llu wealth levels, %llu left to the game, %d failures\n", static_cast<unsigned long long>(compared),
                 static_cast<unsigned long long>(strange), failures);

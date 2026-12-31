@@ -31,6 +31,7 @@ __attribute__((naked)) void v3mac_basket_point() {
 // every level the game looks up the same weights, sums and ratios of the same goods again, although
 // only the amounts differ, and writes lists of goods only to add them up in a pool.
 namespace v3mac::buy_package {
+bool keeps_shares = false;
 namespace {
 
 using All = void (*)(void* self, const void* culture, const void* state, void* costs, void* data, std::uint64_t a, std::uint64_t b);
@@ -153,6 +154,11 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
     kinds_at = at(0x106c53eb0);
     symbols.push_back({"__ZN26CMarketCulturePopNeedCache14UpdatePopNeedsERK8CCultureRK6CStateR9CPdxArrayI13SPopNeedCostsiER18SMarketPopNeedDatabb", &all_at});
     hooks.push_back({&all_at, reinterpret_cast<void*>(on_all), reinterpret_cast<void**>(&native_all)});
+    keeps_shares = true;
+    // Of each culture the game keeps the food in a table with 128 places of 264 bytes, and goes through all
+    // places every week, although only some 30 are used. A table that grows as needed ends up with 32 or 64.
+    static const std::uint32_t skip = 0x1400001c;  // b 100cde9ac, past the call that makes room
+    overwrite(at(0x100cde93c), &skip, 1);
     point = at(0x100cdeecc);
     v3mac_basket_exits[1] = at(0x100cdf154);
     hooks.push_back({&point, reinterpret_cast<void*>(v3mac_basket_point), &v3mac_basket_exits[0]});
@@ -169,11 +175,12 @@ void report() {
 int v3mac_basket(const std::uint8_t* frame, void* costs_at, std::int64_t level, void* pool_at) {
     using namespace v3mac;
     using namespace v3mac::buy_package;
+    auto& pool = *static_cast<Pool*>(pool_at);
+    forget_share(pool);
     if (!now.open) return 0;
     static const Defaults defaults{*at<const void**>(0x106c70fa0), at<Allocator*>(0x106c96b60)};
     auto& amounts = *reinterpret_cast<Array<Bought>*>(const_cast<std::uint8_t*>(frame) + 0x178);
     auto& costs = read<Array<Cost>*>(costs_at, 0)[level];
-    auto& pool = *static_cast<Pool*>(pool_at);
     const auto* package = read<const void*>(frame, 0x50);
     const auto* data = read<const void*>(frame, 0x40);
     const auto* listed = read<const void*>(frame, 0x18);

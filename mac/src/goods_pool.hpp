@@ -31,6 +31,7 @@ struct Pool {
     std::int32_t prestige_capacity, prestige_count;
     Allocator* prestige_allocator;
     std::int32_t keeps_zero;  // a good whose amount becomes zero leaves the pool, unless this is set
+    std::int32_t prestige_share;  // unused by the game, zero in a new pool: see buy_package::share
 
     Pool() = default;
     Pool(Pool&& other) : Pool(other, 0) { other.forget(); }
@@ -54,7 +55,7 @@ private:
     Pool(const Pool& o, int)
         : table(o.table), amounts(o.amounts), capacity(o.capacity), count(o.count), allocator(o.allocator), bits{o.bits[0], o.bits[1]},
           prestige(o.prestige), prestige_capacity(o.prestige_capacity), prestige_count(o.prestige_count),
-          prestige_allocator(o.prestige_allocator), keeps_zero(o.keeps_zero) {}
+          prestige_allocator(o.prestige_allocator), keeps_zero(o.keeps_zero), prestige_share(0) {}
     void forget() {
         amounts = nullptr;
         prestige = nullptr;
@@ -62,7 +63,7 @@ private:
         bits[0] = bits[1] = 0;
     }
 };
-static_assert(sizeof(Pool) == 0x50);
+static_assert(sizeof(Pool) == 0x50 && offsetof(Pool, prestige_share) == 0x4c);
 
 // Whether both hold the same amounts.
 inline bool same(const Pool& a, const Pool& b) {

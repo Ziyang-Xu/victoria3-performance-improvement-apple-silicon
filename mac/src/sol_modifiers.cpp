@@ -1,9 +1,9 @@
+#include "buy_package.hpp"
 #include "db_access.hpp"
 #include "features.hpp"
 #include "fixed.hpp"
 #include "modifier_table.hpp"
 #include "pops.hpp"
-#include "prestige_cost.hpp"
 #include "runtime.hpp"
 #include "split.hpp"
 #include <atomic>
@@ -21,9 +21,10 @@ void* target;
 Modifiers native;
 using Lookup = const std::uint8_t* (*)(const void* ref);
 Lookup state_of, country_of, culture_of, building_of;
-const void* (*buy_package)(const void* state, const void* culture_type, int wealth);
+goods_pool::Pool& (*bought)(const void* state, const void* culture_type, int wealth);
 const void* const* (*pop_types)(void* resource);
 std::int64_t (*prestige_share)(const void* pool, std::uint8_t category);
+constexpr std::uint8_t kAll = 4;  // categories of goods
 
 std::uint64_t shadow = 0;
 thread_local std::uint64_t turn = 0;
@@ -69,8 +70,10 @@ bool ours(const void* pop, int& result) {
 
     std::int64_t from_prestige = 0;
     const int wealth = read<std::int32_t>(pop, 0x50);
-    if (const void* goods = buy_package(state, culture_type, wealth); read<std::int32_t>(goods, 0x3c) > 0) {
-        const auto share = std::min(fixed::mul(*at<const std::int64_t*>(0x106ddba40), prestige_share(goods, prestige_cost::kAll)), *at<const std::int64_t*>(0x106ddba58));
+    if (auto& goods = bought(state, culture_type, wealth); goods.prestige_count > 0) {
+        const auto work_out = [](const void* pool) { return prestige_share(pool, kAll); };
+        const auto part = buy_package::keeps_shares ? buy_package::share(goods, work_out) : work_out(&goods);
+        const auto share = std::min(fixed::mul(*at<const std::int64_t*>(0x106ddba40), part), *at<const std::int64_t*>(0x106ddba58));
         from_prestige = fixed::rounded(fixed::mul(wealth * fixed::kOne, share));
     }
     result = static_cast<int>(static_cast<std::uint32_t>(from_prestige) + static_cast<std::uint32_t>(sum / fixed::kOne));
@@ -109,7 +112,7 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
     want("__ZNK7TPdxRefI8CCountryE6LookupEv", country_of);
     want("__ZNK7TPdxRefI8CCultureE6LookupEv", culture_of);
     want("__ZNK7TPdxRefI9CBuildingE6LookupEv", building_of);
-    want("__ZNK6CState21GetBuyPackageContentsERK12CCultureTypei", buy_package);
+    want("__ZNK6CState21GetBuyPackageContentsERK12CCultureTypei", bought);
     want("__ZN16NPdxTransactions20CTransactionResourceINSt3__110unique_ptrI16CPopTypeDatabaseNS1_14default_deleteIS3_EEEEE18AccessOrSetEmplaceIJEEERS6_DpOT_", pop_types);
     want("__ZNK10CGoodsPool33CalcTotalPrestigeGoodCostFractionEN13GoodsCategory5ValueE", prestige_share);
     symbols.push_back({"__ZNK4CPop15GetSoLModifiersEP7CStringP14SPopSoLLogInfo", &target});

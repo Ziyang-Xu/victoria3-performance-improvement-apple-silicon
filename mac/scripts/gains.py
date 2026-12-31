@@ -10,7 +10,7 @@ Add a row for a new feature, or correct one, and run the script again.
 from pathlib import Path
 import re
 
-START, END = 128.2, 8.7  # seconds without the patch (first run, machine still cool) and with all of it
+START, END = 128.2, 8.5  # seconds without the patch (first run, machine still cool) and with all of it
 SHOWN = 20
 ROWS = '''
 ship_queue 67.7 整局 造船队列判重由平方级改为线性，舰船维护只统计一次
@@ -56,7 +56,7 @@ goods_pool 0.25 折算 商品表的加减按位图处理
 workforce 0.25 折算 建筑的雇员合计随改随加，不再重数
 dependents 0.21 计时 分配受抚养人口的查找改写
 map_pace 0.2 整局 镜头静止时放慢地图模型的更新
-sol_modifiers 0.2 折算 算生活水平时不再争抢引用计数
+sol_modifiers 0.33 折算 算生活水平时不争抢引用计数，名牌占比每份清单只算一次
 yield 0.2 折算 等待并行任务时不降低优先级
 db_access 0.2 整局 记住 195 个数据库的位置
 naval 0.2 折算 舰队登陆效率只算一次
@@ -75,7 +75,9 @@ migrant_sort 0.1 计时 想移民的人群只排新添的几条
 model_list 0.1 计时 拆装地图模型从名单末尾找
 sea_distance 0.1 折算 记住海岸到港口和总部的距离
 goal_split 0.08 计时 把一个国家的外交态度拆开并行
-buy_package 0.11 计时 每种文化的购物清单只查一次份额和单价
+buy_package 0.14 计时 每种文化的购物清单只查一次份额和单价
+pop_ahead 0.05 计时 更新忠诚度和满意度时成批取加成
+pop_money 0.03 计时 求人口收支时不为说明文字做准备
 journal_find 0.06 计时 查某条日志先看“种类到位置”的表
 lobbies 0.05 折算 提前并行检查游说团的存续条件
 neighbours 0.05 折算 记住每个州邻接的州

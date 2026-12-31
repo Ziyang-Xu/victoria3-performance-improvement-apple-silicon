@@ -65,6 +65,8 @@ Feature features[] = {
     {"home_seas", home_seas::collect, home_seas::report},
     {"journal_scan", journal_scan::collect, journal_scan::report},
     {"buy_package", buy_package::collect, buy_package::report},
+    {"pop_ahead", pop_ahead::collect, pop_ahead::report},
+    {"pop_money", pop_money::collect, pop_money::report},
     {"sea_distance", sea_distance::collect, sea_distance::report},  // asks supply_path whether the network has changed
     {"neighbours", neighbours::collect, neighbours::report},  // watches provinces too, after supply_path
     {"goal_split", goal_split::collect, goal_split::report},

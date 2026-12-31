@@ -279,4 +279,20 @@ void buy(const Book& book, const Amounts& wanted, Array<Cost>& costs, Array<Boug
     }
 }
 
+// How much of the cost of what is bought is paid for prestige goods, as `work_out(pool)` says. All pops of
+// one culture and wealth in a state ask for it. Only UpdatePopNeeds changes these pools, and it forgets
+// the answer. Two threads may both work it out, and store the same.
+inline void forget_share(Pool& pool) { __atomic_store_n(&pool.prestige_share, 0, __ATOMIC_RELAXED); }
+
+template<class Work>
+std::int64_t share(Pool& pool, Work&& work_out) {
+    if (pool.prestige_count < 1) return 0;
+    if (const auto known = __atomic_load_n(&pool.prestige_share, __ATOMIC_RELAXED)) return known - 1;
+    const std::int64_t result = work_out(&pool);
+    if (result >= 0 && result < INT32_MAX) __atomic_store_n(&pool.prestige_share, static_cast<std::int32_t>(result + 1), __ATOMIC_RELAXED);
+    return result;
+}
+
+extern bool keeps_shares;  // the feature is on, so that changed pools forget
+
 } // namespace v3mac::buy_package
