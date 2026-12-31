@@ -1,5 +1,6 @@
 #include "food_info.hpp"
 #include "features.hpp"
+#include "need_pack.hpp"
 #include "runtime.hpp"
 #include <atomic>
 #include <cstdlib>
@@ -152,9 +153,16 @@ void report() {
 } // namespace v3mac::food_info
 
 void v3mac_food_start(void* cache) {
+    using namespace v3mac;
     using namespace v3mac::food_info;
-    new_cache = !v3mac::read<const void*>(cache, 8);
-    with_table(cache, [](const Table& table) { forget(table, no_entries()); });
+    new_cache = !read<const void*>(cache, 8);
+    auto* const pools = read<goods_pool::Pool*>(cache, 8);
+    const auto count = read<std::int32_t>(cache, 0x14);
+    with_table(cache, [&](Table& table) {
+        forget(table, no_entries(), [&](std::int32_t level) {
+            if (need_pack::slab && level < count) need_pack::idle(pools[level]);
+        });
+    });
 }
 
 int v3mac_food_level(void* cache, std::int64_t next_level, void* pool, const std::uint8_t* frame) {
@@ -171,10 +179,12 @@ int v3mac_food_level(void* cache, std::int64_t next_level, void* pool, const std
         }
     const auto total = total_cost(pool);
     with_table(cache, [&](Table& table) {
-        if (new_cache) forget(table, no_entries());
+        if (new_cache) forget(table, no_entries(), [](std::int32_t) {});
         new_cache = false;
         store(table, no_entries(), static_cast<std::int32_t>(next_level) - 1, levels(), std::clamp(read<std::int32_t>(need, 0x3c), 0, 32), items, total);
     });
+    // Only if this is about the levels that have pops, not about all of them.
+    if (need_pack::slab && read<std::int32_t>(frame, 0x34)) need_pack::filled(*static_cast<goods_pool::Pool*>(pool));
     if (counting()) [[unlikely]] stored.fetch_add(1, std::memory_order_relaxed);
     return shadow ? 0 : 1;
 }

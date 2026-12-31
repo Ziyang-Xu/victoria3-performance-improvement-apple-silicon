@@ -4,6 +4,7 @@
 #include <deque>
 #include <map>
 #include <random>
+#include <set>
 
 using namespace v3mac;
 using namespace v3mac::food_info;
@@ -46,6 +47,7 @@ int main() {
     for (int round = 0; round < 300; ++round) {
         Table table{none, 0, 0, 0, 0.5f, heap};
         std::map<int, Food> expected;
+        std::set<int> before;
         const int levels = 1 + below(Block::kLevels);
         int width = below(6);
         const auto same = [&] {
@@ -58,9 +60,14 @@ int main() {
             return true;
         };
         expect(same(), "an empty table knows no level");
-        for (int step = 0; step < 60; ++step) {
-            if (!below(12)) {
-                forget(table, none);
+        for (int step = 0; step < 160; ++step) {
+            if (!below(step < 100 ? 100 : 8)) {
+                std::set<int> idle, now;
+                forget(table, none, [&](int level) { idle.insert(level); });
+                for (const auto& [level, food] : expected) now.insert(level);
+                for (int level : now) before.erase(level);
+                expect(idle == before, "the levels that were used before, but not the last time");
+                before = now;
                 expected.clear();
             } else {
                 if (!below(10)) width = below(12);  // of the need; a list may still be longer

@@ -12,6 +12,10 @@
 
 namespace v3mac::db_access {
 
+// Set for good once a database is loaded again while the game runs, which only a developer does, or
+// when the game quits. What has been learnt from a database is then no longer sure.
+inline std::atomic<bool> databases_change{false};
+
 inline constexpr std::int32_t kLevels = 16;
 inline constexpr std::size_t kFirstLevel = 0x50, kLevel = 0x10;
 

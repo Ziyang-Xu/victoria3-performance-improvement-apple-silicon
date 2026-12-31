@@ -10,7 +10,7 @@ Add a row for a new feature, or correct one, and run the script again.
 from pathlib import Path
 import re
 
-START, END = 128.2, 8.0  # seconds without the patch (first run, machine still cool) and with all of it
+START, END = 128.2, 7.6  # seconds without the patch (first run, machine still cool) and with all of it
 SHOWN = 20
 ROWS = '''
 ship_queue 67.7 整局 造船队列判重由平方级改为线性，舰船维护只统计一次
@@ -36,6 +36,7 @@ legitimacy 0.6 折算 各国合法性由所有核心一起算
 unit_count 0.6 折算 征召兵实力每支部队只点一次名
 after_order 0.6 计时 每下一单只整理受影响的部分
 food_info 0.5 整局 每种文化的食品表换成短记录，少解压内存
+need_pack 0.35 整局 每周用到的购物清单搬到一起，少解压内存
 migration_sort 0.5 计时 移民目标州排序时每个州只评分一次
 unit_number 0.5 折算 新部队编号由排序查找改为线性查找
 balance 0.5 整局 任务切小，长的先做，交给快的核心
@@ -80,6 +81,7 @@ buy_package 0.14 计时 每种文化的购物清单只查一次份额和单价
 pop_ahead 0.05 计时 更新忠诚度和满意度时成批取加成
 pop_money 0.03 计时 求人口收支时不为说明文字做准备
 journal_find 0.06 计时 查某条日志先看“种类到位置”的表
+named_links 0.05 折算 脚本里写死的名字只查一次数据库
 lobbies 0.05 折算 提前并行检查游说团的存续条件
 neighbours 0.05 折算 记住每个州邻接的州
 gui_counts 0.05 折算 军队标记排序时每支军队只数一次

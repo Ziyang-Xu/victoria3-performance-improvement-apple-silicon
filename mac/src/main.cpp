@@ -65,6 +65,7 @@ Feature features[] = {
     {"home_seas", home_seas::collect, home_seas::report},
     {"journal_scan", journal_scan::collect, journal_scan::report},
     {"buy_package", buy_package::collect, buy_package::report},
+    {"need_pack", need_pack::collect, need_pack::report},
     {"food_info", food_info::collect, food_info::report},
     {"pop_ahead", pop_ahead::collect, pop_ahead::report},
     {"pop_money", pop_money::collect, pop_money::report},
@@ -76,6 +77,7 @@ Feature features[] = {
     {"path_reach", path_reach::collect, path_reach::report},
     {"route_memo", route_memo::collect, route_memo::report},
     {"pop_orders", pop_orders::collect, pop_orders::report},
+    {"named_links", named_links::collect, named_links::report},
     {"script_checks", script_checks::collect, script_checks::report},
     {"law_memo", law_memo::collect, law_memo::report},  // needs route_memo for its thought()
     {"unit_supply", unit_supply::collect, unit_supply::report},

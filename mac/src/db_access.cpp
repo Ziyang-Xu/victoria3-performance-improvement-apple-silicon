@@ -146,11 +146,12 @@ void remember_again() {
 void on_open(void* scope, const void* name) {
     stop_remembering();  // before: a level is opened by one thread and seen by the tasks it starts
     native_open(scope, name);
-    if (owns_level(scope)) scopes.fetch_add(1, std::memory_order_relaxed);
+    if (owns_level(scope)) scopes.fetch_add(1, std::memory_order_relaxed), databases_change = true;
     else remember_again();  // the name was known, the level stays
 }
 void on_end() {  // the game quits and takes all databases down
     stop_remembering();
+    databases_change = true;
     native_end();
 }
 void on_close(void* scope) {

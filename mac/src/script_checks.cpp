@@ -1,4 +1,5 @@
 #include "features.hpp"
+#include "named_links.hpp"
 #include "read.hpp"
 #include "runtime.hpp"
 #include "split.hpp"
@@ -42,7 +43,8 @@ struct alignas(32) Facts {  // of a class
     std::atomic<VTable> of{nullptr};
     Mask mask{};
     How how{};
-    std::uint8_t source{};
+    std::uint8_t source{};  // of a trigger
+    std::uint8_t named{};   // of a link, see named_links
 };
 static_assert(sizeof(Facts) == 32);
 
@@ -93,6 +95,7 @@ void learn_link(Facts& facts, VTable table, const void* object) {
     const auto mask = method(table, 0x38);
     facts.how = is_listed(mask) ? kKnown : kAsk;
     if (facts.how == kKnown) facts.mask = call<Mask>(mask, object);
+    facts.named = named_links::kind_of(method(table, 0x30));
 }
 
 const Facts unknown{nullptr, {}, kAsk, kAskSource};
@@ -116,10 +119,8 @@ const Facts& facts_of(Facts (&all)[kClasses], const void* object) {
     return unknown;
 }
 
-Mask of_link(const void* link) {
-    const auto& facts = facts_of<learn_link>(of_links, link);
-    return facts.how == kKnown ? facts.mask : call<Mask>(method(vtable(link), 0x38), link);
-}
+Mask of_link(const Facts& facts, const void* link) { return facts.how == kKnown ? facts.mask : call<Mask>(method(vtable(link), 0x38), link); }
+Mask of_link(const void* link) { return of_link(facts_of<learn_link>(of_links, link), link); }
 Mask of_trigger(const Facts& facts, const void* trigger) {
     if (facts.how == kKnown) [[likely]] return facts.mask;
     if (facts.how == kFirstLink) return read<std::int32_t>(trigger, 0x7c) ? of_link(read<const void*>(read<const void*>(trigger, 0x70), 0)) : Mask{};
@@ -179,9 +180,16 @@ Scope follow(const Target* target, const Scopes* scopes, const std::uint64_t* lo
         const auto* link = target->links + i * std::ptrdiff_t{16};
         const auto* behavior = read<const void*>(link, 0);
         const auto type = static_cast<std::uint16_t>(current.type);
-        if (const auto mask = of_link(behavior); mask && type && !mask.has(type)) return native_follow(target, scopes, location, settings, but_last);
-        Context context{&current, {scopes->others[0], scopes->others[1], scopes->others[2]}, link, place ? place : *location, !settings};
-        current = call<Scope>(method(vtable(behavior), 0x30), behavior, &context);
+        const auto& facts = facts_of<learn_link>(of_links, behavior);
+        if (const auto mask = of_link(facts, behavior); mask && type && !mask.has(type)) return native_follow(target, scopes, location, settings, but_last);
+        if (named_links::Found named; facts.named && named_links::find(facts.named, link, {current.type, current.value}, named)) {
+            current = {named.type, named.value};
+        } else {
+            Context context{&current, {scopes->others[0], scopes->others[1], scopes->others[2]}, link, place ? place : *location, !settings};
+            const auto next = call<Scope>(method(vtable(behavior), 0x30), behavior, &context);
+            if (facts.named) named_links::learn(facts.named, link, &context, {next.type, next.value});
+            current = next;
+        }
         const auto found = static_cast<std::uint16_t>(current.type);
         if (!found && !settings) return {};
         if (!found || (settings == 2 && !exists(found, &current))) return native_follow(target, scopes, location, settings, but_last);
