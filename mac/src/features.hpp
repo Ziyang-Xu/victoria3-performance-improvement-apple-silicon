@@ -182,6 +182,11 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
 }
 
+namespace v3mac::battle_units {  // hands battle_units to other people of the state
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
 namespace v3mac::unit_number {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();

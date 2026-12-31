@@ -44,6 +44,7 @@ Feature features[] = {
     {"goal_turns", goal_turns::collect, goal_turns::report},
     {"objectives", objectives::collect, objectives::report},
     {"dependents", dependents::collect, dependents::report},
+    {"battle_units", battle_units::collect, battle_units::report},
     {"communities", communities::collect, communities::report},
     {"pop_set", pop_set::collect, pop_set::report},
     {"merge_support", merge_support::collect, merge_support::report},

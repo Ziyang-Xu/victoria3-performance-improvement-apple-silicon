@@ -10,7 +10,7 @@ Add a row for a new feature, or correct one, and run the script again.
 from pathlib import Path
 import re
 
-START, END = 128.2, 7.6  # seconds without the patch (first run, machine still cool) and with all of it
+START, END = 128.2, 7.4  # seconds without the patch (first run, machine still cool) and with all of it
 SHOWN = 20
 ROWS = '''
 ship_queue 67.7 整局 造船队列判重由平方级改为线性，舰船维护只统计一次
@@ -56,7 +56,7 @@ movement_support 0.28 计时 统计政治运动支持者只走一遍
 modifier_add 0.25 计时 合并加成时整块处理，表不再越用越大
 goods_pool 0.25 折算 商品表的加减按位图处理
 workforce 0.25 折算 建筑的雇员合计随改随加，不再重数
-dependents 0.21 计时 分配受抚养人口的查找改写
+dependents 0.25 计时 分配受抚养人口：同州的人按文化排好，记住人数和阶层
 map_pace 0.2 整局 镜头静止时放慢地图模型的更新
 sol_modifiers 0.33 折算 算生活水平时不争抢引用计数，名牌占比每份清单只算一次
 yield 0.2 折算 等待并行任务时不降低优先级
@@ -67,6 +67,7 @@ merge_order 0.17 计时 合并小人口前排序，人数只读一次
 votes 0.15 计时 计票时成批取数据
 merge_support 0.15 计时 合并支持者先算好再一次写入
 ship_stats 0.15 计时 舰船数值不再生成说明文字
+battle_units 0.07 计时 战斗伤亡查士兵来处时，先给参战部队做标记
 prestige_cost 0.1 折算 特色商品占比不再重扫明细
 flag_strings 0.1 折算 查标记文字不取全局锁
 script_checks 0.1 折算 脚本条件接受的类型只算一次
