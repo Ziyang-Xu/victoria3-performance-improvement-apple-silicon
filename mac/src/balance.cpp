@@ -68,6 +68,10 @@ std::uint32_t goal_key(const void* goal) {
 Known& place(std::uint32_t key) { return known[key * 0x9e3779b1u >> 17]; }
 const void* goal_loop;  // vtable of the function
 
+struct Slow { double time; std::uint64_t times; };
+std::string (*name_of_kind)(std::uint32_t kind);
+std::unordered_map<std::uint32_t, Slow> slowest;  // by kind of goal; simulation thread only
+
 // The game's own non-blocking loop, so that this thread can start at once instead of waiting for a turn.
 struct alignas(16) Job {
     std::uint8_t base[0x130];
@@ -164,10 +168,11 @@ void balanced(const Descriptor* descriptor, Function* function, Row& row, void* 
     job_end(&job);
 
     float sum = 0, most = 0;
+    std::size_t last = 0;
     for (std::size_t i = 0; i < size; ++i) {
         const float spent = row.spent[i].load(std::memory_order_relaxed);
         sum += spent;
-        most = std::max(most, spent);
+        if (spent > most) most = spent, last = i;
         if (goals) {
             auto& k = place(row.keys[i]);
             k.key.store(row.keys[i], std::memory_order_relaxed);
@@ -175,6 +180,11 @@ void balanced(const Descriptor* descriptor, Function* function, Row& row, void* 
         } else {
             row.cost[i] = row.cost[i] > 0 ? (row.cost[i] + spent) / 2 : spent;
         }
+    }
+    if (goals && counting()) {  // whom did the others wait for?
+        auto& slow = slowest[read<std::uint32_t>(goals[descriptor->begin + static_cast<int>(last)], 0xc)];
+        slow.time += static_cast<double>(most) * seconds_per_tick();
+        ++slow.times;
     }
     row.work = static_cast<float>(static_cast<double>(sum) * seconds_per_tick());
     row.worked += static_cast<double>(row.work);
@@ -228,6 +238,7 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks) {
     static void *loop_at, *weights_at = at<void*>(0x100e3cb20), *unused;
     goal_loop = at<const void*>(0x1067b5560);
     job_type = at<const void*>(0x1067ac990);
+    symbols.push_back({"__Z27GetAIGoalTypeLocKeyFromEnum11EAIGoalType", reinterpret_cast<void**>(&name_of_kind)});
     symbols.push_back({"__ZN4CJobC2Ei", reinterpret_cast<void**>(&job_begin)});
     symbols.push_back({"__ZN4CJobD2Ev", reinterpret_cast<void**>(&job_end)});
     symbols.push_back({"__ZN4CJob12WaitAndClearEv", reinterpret_cast<void**>(&job_wait)});
@@ -254,6 +265,11 @@ void report() {
         log("balance %7.3fs work %7.3fs longest %6.3fs loops %6llu native %6llu pieces %4zu %s", r->wall, r->worked, r->longest, r->loops, r->native_loops, r->order.size(), r->name.c_str());
         r->split.report(("balance " + r->name).c_str());
     }
+    std::vector<std::pair<double, std::uint32_t>> kinds;
+    for (const auto& [kind, slow] : slowest) kinds.emplace_back(slow.time, kind);
+    std::sort(kinds.rbegin(), kinds.rend());
+    if (kinds.size() > 12) kinds.resize(12);
+    for (const auto& [time, kind] : kinds) log("balance slowest AI goal %7.3fs in %4llu loops: %s", time, slowest[kind].times, name_of_kind(kind).c_str());
 }
 
 } // namespace v3mac::balance
