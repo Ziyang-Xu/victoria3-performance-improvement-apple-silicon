@@ -49,6 +49,7 @@ python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
 | `pop_orders` | 刷新物价时要汇总全州人口买什么。原版先给每个人口复制一份购物清单再相加，改为直接累加，并成批取数据 | 否，与原版逐项比对 |
 | `sol_modifiers` | 计算人口生活水平时，不再让所有核心争抢同一个引用计数 | 否，与原版逐项比对 |
 | `migration_sort` | 移民目标州排序时，每个州只评分一次 | 否，与原版逐项比对 |
+| `migrant_sort` | 每看完一个州，原版就把想移民的人群整张重排（后期一万条）。名单本来有序，改为只排新添的几条再并回去 | 否，排序稳定，与原版逐项比对 |
 | `migration_scan` | 给每个目标州挑选移民时，不再每次从头检查全州人口，每个文化只筛选一次 | 否，与原版逐项比对 |
 | `migration_table` | 移民挑选目的地时，每个文化的目的地排序、歧视和家园只判断一次，不再为每个出发州重做一遍 | 否，与原版逐项比对 |
 | `legitimacy` | 每天要为每个国家重算一次政府合法性，原版逐国计算。改为所有核心一起算，再按原来的顺序写入 | 否，与原版逐项比对 |
@@ -113,7 +114,7 @@ python3 mac/scripts/play.py     # 带补丁启动游戏（Steam 需已登录）
 | `V3PERF_PACE_ALWAYS=1` | 测速用：忽略键鼠输入 |
 | `V3PERF_SHADOW=N` | 每 N 次调用让原版同时计算并比对，日志中 `mismatched` 必须为 0。`V3PERF_SHADOW_ONLY=功能,功能` 只校验指定的功能，快得多 |
 | `V3PERF_FILES=文件` | `read_ahead` 的名单存到这里，不用默认位置。`bench.py` 按 Mod 组合各存一份，不会覆盖玩家自己的 |
-| `V3PERF_SPLIT=1` | 同一局里让原版与新代码轮流处理调用，分别计时（支持 `pop_set`、`dead_pop`、`goal_turns`、`objectives`、`lobbies`、`communities`、`neighbours`、`dependents`、`after_order`、`day_lists`、`hidden_routes`、`model_list`、`migration_sort`、`migration_scan`、`migration_table`、`movement_predict`、`queue_valid`、`ship_usage`、`path_reach`、`supply_path`、`sea_distance`、`workforce`、`merge_target`、`merge_order`、`route_memo`、`unit_supply`、`unit_count`、`naval`、`army_power`、`state_trades`、`substitution`、`pop_orders`、`votes`、`movement_support`、`hire_room`、`journal_find`、`script_checks`、`yield`，以及 `invest_parallel`、`order_memo`、`legitimacy`、`goods_pool`、`prestige_cost`、`pop_strength`、`sol_modifiers`、`unit_modifier`、`modifier_add`、`flag_strings`）；`db_access` 改为启动后测一次单次调用的耗时。`V3PERF_SPLIT=balance` 只轮换并行循环的分派方式，要同时设 `V3PERF_DIAG=1` 才会写进日志 |
+| `V3PERF_SPLIT=1` | 同一局里让原版与新代码轮流处理调用，分别计时（支持 `pop_set`、`dead_pop`、`goal_turns`、`objectives`、`lobbies`、`communities`、`neighbours`、`dependents`、`after_order`、`day_lists`、`hidden_routes`、`model_list`、`migration_sort`、`migrant_sort`、`migration_scan`、`migration_table`、`movement_predict`、`queue_valid`、`ship_usage`、`path_reach`、`supply_path`、`sea_distance`、`workforce`、`merge_target`、`merge_order`、`route_memo`、`unit_supply`、`unit_count`、`naval`、`army_power`、`state_trades`、`substitution`、`pop_orders`、`votes`、`movement_support`、`hire_room`、`journal_find`、`script_checks`、`yield`，以及 `invest_parallel`、`order_memo`、`legitimacy`、`goods_pool`、`prestige_cost`、`pop_strength`、`sol_modifiers`、`unit_modifier`、`modifier_add`、`flag_strings`）；`db_access` 改为启动后测一次单次调用的耗时。`V3PERF_SPLIT=balance` 只轮换并行循环的分派方式，要同时设 `V3PERF_DIAG=1` 才会写进日志 |
 | `V3PERF_DIAG=1` | 启用 `diag`。只计时，不启用热路径计数，对耗时没有可测的影响 |
 | `V3PERF_TEST_PORTRAIT=10:人物,人物…` | 测试用：从第 10 个 tick 起，每个 tick 替界面发一条肖像命令，人物填存档 `character_manager` 里的编号 |
 | `V3PERF_TEST_SAVE=N` | 测试用：每次自动存档前，先写 N 份玩家平时得到的那种二进制压缩存档（`played.v3`），并在日志里记录耗时 |

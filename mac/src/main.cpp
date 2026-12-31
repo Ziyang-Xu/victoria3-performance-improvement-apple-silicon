@@ -59,6 +59,7 @@ Feature features[] = {
     {"supply_path", supply_path::collect, supply_path::report},  // path_reach looks first
     {"merge_target", merge_target::collect, merge_target::report},
     {"workforce", workforce::collect, workforce::report},
+    {"migrant_sort", migrant_sort::collect, migrant_sort::report},
     {"model_list", model_list::collect, model_list::report},
     {"sea_distance", sea_distance::collect, sea_distance::report},  // asks supply_path whether the network has changed
     {"neighbours", neighbours::collect, neighbours::report},  // watches provinces too, after supply_path

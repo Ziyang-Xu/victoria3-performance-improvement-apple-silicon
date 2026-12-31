@@ -362,6 +362,11 @@ void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
 }
 
+namespace v3mac::migrant_sort {
+void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
+void report();
+}
+
 namespace v3mac::sea_distance {
 void collect(std::vector<Symbol>& symbols, std::vector<Hook>& hooks);
 void report();
